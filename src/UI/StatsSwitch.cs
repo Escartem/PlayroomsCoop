@@ -20,6 +20,7 @@ internal sealed class StatsSwitch
 {
     private const float Interval = 2f;
     private const int HistoryTab = 1;
+    private const float Gap = 6f, Widest = 140f;
     private const int CollectedLabel = 0, DepositedLabel = 1, PitsLabel = 5; // in the game's list of names
 
     private static StatsSwitch _current;
@@ -46,7 +47,8 @@ internal sealed class StatsSwitch
         GameUi.StopTranslating(button);
         button.GetComponent<Image>().sprite = window.raisedSprite;
         var place = button.GetComponent<RectTransform>();
-        (place.anchoredPosition, place.sizeDelta) = (new Vector2(472f, -5f), new Vector2(140f, 18f));
+        var (left, width) = FreeSpace(window);
+        (place.anchoredPosition, place.sizeDelta) = (new Vector2(left, -5f), new Vector2(width, 18f));
         _button = button.GetComponent<Button>();
         GameUi.TakeButton(_button, () => Try(Next));
         _label = button.GetComponentInChildren<TextMeshProUGUI>(true);
@@ -57,6 +59,16 @@ internal sealed class StatsSwitch
         holder.transform.SetParent(window.transform, false);
         _shown = holder.AddComponent<StatsLedger>();
         (_shown._dayTimeService, _shown._skillService) = (_game._dayTimeService, _game._skillService);
+    }
+
+    // Space right of the last tab. The window comes in two sizes.
+    private static (float Left, float Width) FreeSpace(Windows95StatisticsWindow window)
+    {
+        var tab = window.tabs[^1].GetComponent<RectTransform>();
+        var page = window.tablePage.transform.parent.GetComponent<RectTransform>();
+        var (start, end) = (tab.anchoredPosition.x + tab.sizeDelta.x + Gap, page.anchoredPosition.x + page.sizeDelta.x);
+        var width = Mathf.Min(Widest, end - start);
+        return (end - width, width);
     }
 
     public static void Add(Windows95StatisticsWindow window)

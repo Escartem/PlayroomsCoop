@@ -1,5 +1,6 @@
 # Converts a character to model.bin and textures.bin, see "Player models" in the README
 # Also takes a .fbx: <model.fbx> <textures dir> <output dir>
+# --inside <mesh> also adds the inner side, for clothes you can look into like a hood
 import bpy, io, os, re, struct, sys, zlib
 import numpy as np
 from mathutils import Matrix, Vector
@@ -16,6 +17,8 @@ LOOSE = [(r'\+SkirtB . C', None), (r'\+SkirtB . [AB]01', 'Sp_Hi_CoatTop'), (r'\+
          (r'\+Sleeve[BF] |\+SleeveS . [BD]', 'Sp_El_Sleeve')]
 
 args = sys.argv[sys.argv.index('--') + 1:]
+open_mesh = None
+if '--inside' in args: at = args.index('--inside'); open_mesh = args[at + 1]; del args[at:at + 2]
 src, out, tex_dir = args[0], args[-1], args[1] if len(args) > 2 else None
 if src.lower().endswith('.blend'):
     bpy.ops.wm.open_mainfile(filepath=src, load_ui=False, use_scripts=False)
@@ -24,6 +27,7 @@ else:
     bpy.ops.import_scene.fbx(filepath=src)
 arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = sorted((o for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render), key=lambda o: o.name)
+assert not open_mesh or any(o.name == open_mesh for o in meshes), f'no {open_mesh} in {[o.name for o in meshes]}'
 
 def straighten(arm):
     """Unreal's arms are bent at rest, the plugin needs them straight with the palms down."""
@@ -77,7 +81,7 @@ def texture_of(material):
     images[name] = image
     return name
 
-verts, lookup, submeshes, used, seen = [], {}, {}, set(), set()
+verts, lookup, submeshes, used, seen, seen_inside = [], {}, {}, set(), set(), {}
 for o in meshes:
     m, mw = shapes[o], o.matrix_world
     nm = mw.to_3x3().inverted().transposed()
@@ -105,6 +109,25 @@ for o in meshes:
             if key not in lookup:
                 lookup[key] = len(verts); verts.append((pos[vi], n, tuple(uv[loop].uv), weights[vi]))
             idx.append(lookup[key])
+        if o.name == open_mesh: seen_inside.setdefault(texture_of(m.materials[t.material_index]), []).append(idx[-3:])
+
+def is_lower_leg(bone):
+    while bone and not rename(bone).startswith('Knee_'): bone = parent[bone]
+    return bone is not None
+def darker(image):
+    """Smaller and darker, nobody sees details inside."""
+    copy = image.copy(); copy.scale(image.size[0] // 4, image.size[1] // 4)
+    pixels = np.empty(len(copy.pixels), 'f4'); copy.pixels.foreach_get(pixels); copy.pixels.foreach_set(pixels * 0.45)
+    return copy
+for texture, triangles in seen_inside.items():
+    turned, idx = {}, []
+    for triangle in triangles:
+        if all(is_lower_leg(verts[i][3][0][1]) for i in triangle): continue
+        for i in reversed(triangle):
+            if i not in turned: turned[i] = len(verts); p, n, uv, w = verts[i]; verts.append((p, -n, uv, w))
+            idx.append(turned[i])
+    submeshes[f'{texture} inside'] = idx; images[f'{texture} inside'] = darker(images[texture])
+assert len(verts) < 65536, 'too many vertices for one mesh in the game'
 
 used.update(n for n in head if rename(n) in ('Wrist_L', 'Wrist_R'))  # needed for posing, even without weights
 needed = set()
@@ -146,7 +169,7 @@ with io.BytesIO() as f:
 with io.BytesIO() as f:
     f.write(struct.pack('<I', len(submeshes)))
     for texture in submeshes:
-        image = bpy.data.images.load(os.path.join(tex_dir, texture)) if tex_dir else images[texture]
+        image = bpy.data.images.load(os.path.join(tex_dir, texture)) if tex_dir and not texture.endswith(' inside') else images[texture]
         f.write(struct.pack('<2I', *image.size) + pixels_of(image))
     save('textures.bin', b'PCT2', f.getvalue())
 print(f'{len(keep)} bones, {len(verts)} vertices, {sum(map(len, submeshes.values())) // 3} triangles, textures {list(submeshes)}')
