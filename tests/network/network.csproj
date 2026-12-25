@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="$(Source)Net\ITransport.cs" />
+    <Compile Include="$(Source)Net\UdpTransport.cs" />
+    <Compile Include="$(Source)Net\RelayTransport.cs" />
+    <Compile Include="$(Source)Net\Session.cs" />
+    <Compile Include="$(Source)Net\PlayerState.cs" />
+    <Compile Include="$(Source)Net\PlaybackClock.cs" />
+    <Compile Include="$(Source)LogLimit.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="LiteNetLib" Version="1.3.5" />
+  </ItemGroup>
+</Project>

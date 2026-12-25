@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="$(Source)Models\ModelData.cs" />
+    <Compile Include="$(Source)Models\Clip.cs" />
+    <Compile Include="$(Source)Models\Rig.cs" />
+    <Compile Include="$(Source)Models\Cloth.cs" />
+    <Compile Include="$(Source)Players\Grip.cs" />
+  </ItemGroup>
+</Project>

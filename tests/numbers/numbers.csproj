@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="$(Source)World\WorldParcel.cs" />
+    <Compile Include="$(Source)World\ParcelInbox.cs" />
+    <Compile
+      Include="$(Source)World\Numbers\*.cs"
+      Exclude="$(Source)World\Numbers\GameNumbers.cs"
+    />
+  </ItemGroup>
+</Project>

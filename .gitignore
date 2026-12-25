@@ -1,0 +1,26 @@
+old/*
+
+# Build output
+bin/
+obj/
+__pycache__/
+
+# Relay address and key
+/relay.txt
+relay/wrangler.jsonc
+.dev.vars
+
+# Cloudflare
+.wrangler/
+node_modules/
+
+# Player models and files from the game
+/models/
+tools/analysis/names.tsv
+*.npz
+
+# Editors
+.vs/
+.vscode/
+.idea/
+*.user

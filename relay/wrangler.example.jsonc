@@ -1,0 +1,11 @@
+{
+  "name": "playrooms-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Part of the relay's address, so strangers can't use up your free quota
+  "vars": { "KEY": "REPLACE-ME" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}
