@@ -11,7 +11,7 @@ internal sealed class Dazzle
     private const int GlowSize = 128;
     private const int Solid = 131073; // layers that balls rest on
     private const float Rise = 14f, Fade = 1.6f; // slower to recover
-    private const float InFront = 0.3f, NearEye = 0.7f; // skips the lamp's hand and this player's body
+    private const float InFront = 0.3f, NearEye = 0.7f; // skips both players' own bodies
 
     private GameObject _root;
     private RawImage _white, _glow;
@@ -19,17 +19,18 @@ internal sealed class Dazzle
     private float _amount;
     private Vector3 _from;
 
-    public void Tick(Transform viewer, IEnumerable<Light> lights)
+    public void Tick(Transform viewer, IEnumerable<RemoteAvatar> others)
     {
         var amount = 0f;
         if (viewer != null && Plugin.Settings.Blinding && !Windows95Terminal.AnyOpen)
         {
-            foreach (var light in lights)
+            var face = LocalPlayer.FaceBelow(viewer.position).ToNumerics();
+            foreach (var other in others)
             {
-                var at = light.transform;
-                var by = Glare.Amount(at.position.ToNumerics(), at.forward.ToNumerics(), light.spotAngle, light.range, viewer.position.ToNumerics(), viewer.forward.ToNumerics());
-                if (by <= amount || IsBlocked(at.position, viewer.position)) continue;
-                (amount, _from) = (by, at.position);
+                var (light, (from, way)) = (other.Light, other.Sight);
+                var by = Glare.Amount(from.ToNumerics(), way.ToNumerics(), light.spotAngle, light.range, viewer.position.ToNumerics(), face, viewer.forward.ToNumerics());
+                if (by <= amount || IsBlocked(from, viewer.position)) continue;
+                (amount, _from) = (by, light.transform.position);
             }
         }
 

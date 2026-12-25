@@ -4,6 +4,9 @@
     <Compile Include="$(Source)World\ParcelInbox.cs" />
     <Compile Include="$(Source)World\BoardChange.cs" />
     <Compile Include="$(Source)World\BallMotion.cs" />
+    <Compile Include="$(Source)World\Stats\DayCounts.cs" />
+    <Compile Include="$(Source)World\Stats\PlayerCounts.cs" />
+    <Compile Include="$(Source)World\Stats\TeamStats.cs" />
     <Compile Include="$(Source)Players\Contact.cs" />
     <Compile Include="$(Source)Players\Glare.cs" />
     <Compile Include="$(Source)Net\SmallTurn.cs" />

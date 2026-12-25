@@ -32,7 +32,13 @@ internal static class PressRobotOnHost
 [HarmonyPatch(typeof(RobotVacuum), nameof(RobotVacuum.FixedUpdate))]
 internal static class RunRobotOnHost
 {
-    private static bool Prefix(RobotVacuum __instance) => WorldSync.Shared is not { IsHost: false } || __instance.IsGuest;
+    private static bool Prefix(RobotVacuum __instance)
+    {
+        StatsBook.InMachine = true;
+        return WorldSync.Shared is not { IsHost: false } || __instance.IsGuest;
+    }
+
+    private static void Postfix() => StatsBook.InMachine = false;
 }
 
 [HarmonyPatch(typeof(VacuumDevice), nameof(VacuumDevice.FixedUpdate))]
@@ -40,10 +46,13 @@ internal static class RunVacuumOnHost
 {
     private static bool Prefix(VacuumDevice __instance)
     {
+        StatsBook.InMachine = true;
         if (WorldSync.Shared is not { IsHost: false }) return true;
         __instance.RefreshPower(); // keeps its lights and sound
         return false;
     }
+
+    private static void Postfix() => StatsBook.InMachine = false;
 }
 
 // Interact doesn't call DepositIntoTank, so both are hooked

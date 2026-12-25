@@ -13,7 +13,7 @@ internal sealed class Session : IDisposable
 
     public delegate bool StateSource(out PlayerState state);
 
-    public const string Version = "PlayroomsCoop-12";
+    public const string Version = "PlayroomsCoop-13";
     private const float SendInterval = 0.05f;
     private const float HideAfter = 3f;
     private const float LogInterval = 10f;
@@ -103,8 +103,8 @@ internal sealed class Session : IDisposable
     // A player's hand or vacuum nozzle. Null without a body.
     public Transform HandOf(int id) => _avatars.TryGetValue(id, out var avatar) ? avatar.Hand : null;
 
-    // The others' flashlights that are on
-    public IEnumerable<UnityEngine.Light> Lights => _avatars.Values.Select(x => x.Light).Where(x => x != null);
+    // The others whose flashlight is on
+    public IEnumerable<RemoteAvatar> WithLight => _avatars.Values.Where(x => x.Light != null);
 
     public string NameOf(int id) => _names.GetValueOrDefault(id, id == 0 ? "The host" : $"Player {id}");
 

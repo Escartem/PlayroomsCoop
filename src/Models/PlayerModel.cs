@@ -19,6 +19,7 @@ internal sealed class PlayerModel
 
     private static readonly string Folder = Path.Combine(Path.GetDirectoryName(typeof(PlayerModel).Assembly.Location), "models");
     private static readonly Dictionary<string, PlayerModel> Loaded = new();
+    private static readonly Dictionary<string, float> Faces = new();
 
     public static readonly string[] Names = FindNames();
 
@@ -29,8 +30,7 @@ internal sealed class PlayerModel
     {
         if (string.IsNullOrEmpty(name)) return null;
         if (Loaded.TryGetValue(name, out var model)) return model;
-        // Names come from other players, so only known ones are used as a path
-        var known = Array.Find(Names, x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var known = Find(name);
         if (known == null) Plugin.Logger.LogWarning($"[model] there's no {name} here");
         if (known != name) return Loaded[name] = Get(known ?? Names.FirstOrDefault());
         var watch = Stopwatch.StartNew();
@@ -46,6 +46,27 @@ internal sealed class PlayerModel
 
         return Loaded[name] = model;
     }
+
+    // When standing. Doesn't load the whole model.
+    public static float FaceHeight(string name)
+    {
+        if (Faces.TryGetValue(name, out var height)) return height;
+        height = 1.6f; // a capsule's
+        try
+        {
+            var known = Find(name) ?? Names.FirstOrDefault();
+            if (known != null) height = ModelData.LoadBones(Path.Combine(Folder, known, "model.bin")).FaceHeight;
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning($"[model] can't find the face of {name}: {e.Message}");
+        }
+
+        return Faces[name] = height;
+    }
+
+    // Names come from other players, so only known ones are used as a path
+    private static string Find(string name) => Array.Find(Names, x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     private static string[] FindNames()
     {

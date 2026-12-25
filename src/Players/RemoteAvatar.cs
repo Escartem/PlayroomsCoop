@@ -12,6 +12,7 @@ internal sealed class RemoteAvatar
     private const float CrouchHeight = 1.1f;
     private const float RetryItem = 2f;
     private const float Teleport = 3f;
+    private const float LitAhead = 4f; // where their flashlight and line of sight meet
 
     private readonly int _id;
     private readonly GameObject _root;
@@ -35,6 +36,9 @@ internal sealed class RemoteAvatar
 
     // Null while it's off
     public Light Light => _flashlight.Light;
+
+    // Their line of sight. The flashlight is in their hand, so its beam is a bit off.
+    public (Vector3 From, Vector3 Way) Sight { get; private set; }
 
     // Null in a hideout
     public Ahead Solid => _body.activeInHierarchy ? _ahead : null;
@@ -78,6 +82,7 @@ internal sealed class RemoteAvatar
         var s = _track.At(_clock.Show(Time.unscaledTime));
         _root.transform.position = s.Feet;
         _ahead.Show(s.Feet.ToNumerics(), Time.unscaledDeltaTime);
+        Sight = (s.Feet + Vector3.up * s.Eyes, Quaternion.Euler(s.Pitch, s.Yaw, 0f) * Vector3.forward);
         SetHiding(s);
         SetModel(s.Model);
 
@@ -175,8 +180,9 @@ internal sealed class RemoteAvatar
 
         _model.Update(Time.unscaledDeltaTime, input);
         _root.transform.rotation = Quaternion.Euler(0f, rig.BodyYaw, 0f);
-        _flashlight.Set(flashlight, lit, free, free ? beam.ToUnity() : new Vector3(0f, 1.25f + lower, 0.12f),
-            Quaternion.Euler(pitch, Mathf.DeltaAngle(rig.BodyYaw, s.Yaw), 0f));
+        var from = free ? beam.ToUnity() : new Vector3(0f, 1.25f + lower, 0.12f);
+        var aim = Quaternion.Inverse(_root.transform.rotation) * (Sight.From + Sight.Way * LitAhead - s.Feet) - from;
+        _flashlight.Set(flashlight, lit, free, from, Quaternion.LookRotation(aim));
     }
 
     private static Grip Hold(Slot slot, GripKind kind, float pitch, bool inUse, float time, float lower)
@@ -249,6 +255,7 @@ internal sealed class RemoteAvatar
         a.Feet = Vector3.Lerp(a.Feet, b.Feet, t);
         a.Yaw = Mathf.LerpAngle(a.Yaw, b.Yaw, t);
         a.Pitch = Mathf.LerpAngle(a.Pitch, b.Pitch, t);
+        a.Eyes = Mathf.Lerp(a.Eyes, b.Eyes, t);
         return a;
     }
 

@@ -51,6 +51,7 @@ internal static class Program
                 Feet = new Vector3(x, 1, 2),
                 Yaw = 90,
                 Pitch = -5,
+                Eyes = 1.6f,
                 Flags = PlayerFlags.Crouching | PlayerFlags.UsingTool,
                 Time = Time.unscaledTime,
                 Tool = "hand_vacuum",
@@ -64,7 +65,7 @@ internal static class Program
     public static bool BobIsIntact()
     {
         var bob = RemoteAvatar.Alive.First(x => x.State.Name == "Bob").State;
-        return bob.Feet.x == 2 && bob.Yaw == 90 && bob.Pitch == -5 && bob.Time > 0
+        return bob.Feet.x == 2 && bob.Yaw == 90 && bob.Pitch == -5 && bob.Eyes == 1.6f && bob.Time > 0
             && bob.Tool == "hand_vacuum" && bob.Model == "arlecchino" && bob.RightItem == "robot:3" && bob.LeftItem == ""
             && bob.Flags == (PlayerFlags.Crouching | PlayerFlags.UsingTool);
     }

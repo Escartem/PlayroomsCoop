@@ -38,6 +38,7 @@ internal static class Program
         SceneTest.Run();
         MotionTest.Run();
         ClothTest.Run();
+        FaceTest.Run();
         Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
         return _failed;
     }

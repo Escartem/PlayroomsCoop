@@ -142,7 +142,7 @@ public class CoopNet : MonoBehaviour
             _session.Tick(viewer);
             _echoSession?.Tick(null);
             _monsters.Tick(viewer, _session.NameOf);
-            _dazzle.Tick(viewer, _session.Lights);
+            _dazzle.Tick(viewer, _session.WithLight);
             Hideouts.Tick();
             _world?.Tick();
             KeepTimeRunning();

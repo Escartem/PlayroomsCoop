@@ -2,10 +2,15 @@
 # Also takes a .fbx: <model.fbx> <textures dir> <output dir>
 import bpy, io, os, re, struct, sys, zlib
 import numpy as np
+from mathutils import Matrix, Vector
 
 HEAD_TOP_BONE, BODY_HEIGHT = 'Head_height', 1.62
 BIPED = {'Pelvis': 'Hip', 'Spine': 'Waist', 'Spine1': 'Spine', 'Spine2': 'Chest', 'Neck': 'Neck', 'Head': 'Head'}
 LIMBS = {'Clavicle': 'Shoulder', 'UpperArm': 'Arm', 'Forearm': 'Elbow', 'Hand': 'Wrist', 'Thigh': 'Thigh', 'Calf': 'Knee', 'Foot': 'Ankle', 'Toe0': 'Toe'}
+# Unreal's skeleton, the bones in between don't move on their own
+UNREAL = {'pelvis': 'Hip', 'spine_01': 'Waist', 'spine_03': 'Spine', 'spine_05': 'Chest', 'neck_01': 'Neck', 'head': 'Head'}
+UNREAL_LIMBS = {'clavicle': 'Shoulder', 'upperarm': 'Arm', 'lowerarm': 'Elbow', 'hand': 'Wrist', 'thigh': 'Thigh', 'calf': 'Knee', 'foot': 'Ankle', 'ball': 'Toe'}
+UNREAL_LIMBS.update({f'{finger}_0{joint}': f'Finger{i}{["", 1, 2][joint - 1]}' for i, finger in enumerate(('thumb', 'index', 'middle', 'ring', 'pinky')) for joint in (1, 2, 3)})
 # What swings, and how (see Kinds in Cloth.cs). The first match wins.
 LOOSE = [(r'\+SkirtB . C', None), (r'\+SkirtB . [AB]01', 'Sp_Hi_CoatTop'), (r'\+SkirtF', 'Sp_Hi_CoatFront'), (r'\+Skirt', 'Sp_Hi_Coat'), (r'\+HairB CB A0[2-9]', 'Sp_He_Long'), (r'\+Hair', 'Sp_He_Hair'),
          (r'\+Sleeve[BF] |\+SleeveS . [BD]', 'Sp_El_Sleeve')]
@@ -20,7 +25,24 @@ else:
 arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
 meshes = sorted((o for o in bpy.data.objects if o.type == 'MESH' and not o.hide_render), key=lambda o: o.name)
 
+def straighten(arm):
+    """Unreal's arms are bent at rest, the plugin needs them straight with the palms down."""
+    bones, mw = arm.pose.bones, arm.matrix_world
+    head = lambda name: mw @ bones[name].head
+    def turn(name, by):
+        bone = bones[name]; at = mw.inverted() @ head(name); by = (mw.to_quaternion().inverted() @ by @ mw.to_quaternion()).to_matrix().to_4x4()
+        bone.matrix = Matrix.Translation(at) @ by @ Matrix.Translation(-at) @ bone.matrix; bpy.context.view_layer.update()
+    for s in 'lr':
+        along = (head(f'lowerarm_{s}') - head(f'upperarm_{s}')).normalized()
+        turn(f'lowerarm_{s}', (head(f'hand_{s}') - head(f'lowerarm_{s}')).rotation_difference(along))
+        turn(f'hand_{s}', (head(f'middle_01_{s}') - head(f'hand_{s}')).rotation_difference(along))
+        across = head(f'index_01_{s}') - head(f'pinky_01_{s}'); across -= along * across.dot(along)
+        front = Vector((0, -1, 0)); front -= along * front.dot(along)
+        turn(f'hand_{s}', across.rotation_difference(front))
+
 def rename(name):
+    if name in UNREAL: return UNREAL[name]
+    if name[-2:] in ('_l', '_r') and name[:-2] in UNREAL_LIMBS: return f'{UNREAL_LIMBS[name[:-2]]}_{name[-1].upper()}'
     if m := re.fullmatch(r'Bip001 ([LR]) (.+)', name):
         side, part = m.groups()
         return f'{LIMBS.get(part, part)}_{side}'
@@ -35,23 +57,29 @@ if 'Bip001 Pelvis' in parent:
     parent.update({n: '+PelvisTwist CF A01' for n in parent if n.startswith('+SkirtB') and n.endswith('C01') and '+PelvisTwist CF A01' in parent})  # coat tails lie on the hips
 
 def unity(v): return np.array([-v[0], v[2], -v[1]])
-head = {b.name: unity(arm.matrix_world @ b.head_local) for b in arm.data.bones}
+if 'upperarm_l' in parent: straighten(arm)
+bpy.context.view_layer.update()
+head = {b.name: unity(arm.matrix_world @ (arm.pose.bones[b.name].head if 'upperarm_l' in parent else b.head_local)) for b in arm.data.bones}
+def shape_of(o):
+    """With straight arms, if they had to be straightened."""
+    return bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())) if 'upperarm_l' in parent else o.data
+shapes = {o: shape_of(o) for o in meshes}
 scale, floor = 1, np.zeros(3)
 if HEAD_TOP_BONE in head: scale = BODY_HEIGHT / head[HEAD_TOP_BONE][1]
-else: floor[1] = min(unity(o.matrix_world @ v.co)[1] for o in meshes for v in o.data.vertices)  # heels reach below the origin
+else: floor[1] = min(unity(o.matrix_world @ v.co)[1] for o in meshes for v in shapes[o].vertices)  # heels reach below the origin
 
 images = {}
 def texture_of(material):
     nodes = material.node_tree.nodes
     color = next((l.from_node for l in material.node_tree.links if l.to_socket.name == 'Base Color' and l.from_node.type == 'TEX_IMAGE'), None)
     image = (color or next(n for n in nodes if n.type == 'TEX_IMAGE' and n.image)).image
-    name = os.path.basename(image.filepath.replace('\\', '/'))
+    name = os.path.basename(image.filepath.replace('\\', '/')) or image.name
     images[name] = image
     return name
 
 verts, lookup, submeshes, used, seen = [], {}, {}, set(), set()
 for o in meshes:
-    m, mw = o.data, o.matrix_world
+    m, mw = shapes[o], o.matrix_world
     nm = mw.to_3x3().inverted().transposed()
     m.calc_loop_triangles()
     pos = [(unity(mw @ v.co) - floor) * scale for v in m.vertices]

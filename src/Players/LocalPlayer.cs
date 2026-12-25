@@ -23,6 +23,18 @@ internal static class LocalPlayer
     public static FlashlightBehaviour Flashlight { get; private set; }
     public static CarryBehaviour Carry { get; private set; }
 
+    private static bool IsLow => _crouch?.CrouchBehaviourState?.IsCrouching == true || _slide?.SlideBehaviourState?.IsSliding == true;
+
+    // Where the others see this player's face, depends on the model
+    public static Vector3 FaceBelow(Vector3 camera)
+    {
+        var player = PersistentPlayer.Instance;
+        var controller = player == null ? null : player.PlayerBehaviourController;
+        if (controller == null || controller.Pointer != _controller) return camera;
+        var height = PlayerModel.FaceHeight(Plugin.Settings.Model) - (IsLow ? Rig.CrouchDepth : 0f);
+        return new Vector3(camera.x, controller.transform.position.y + height, camera.z);
+    }
+
     public static bool TryRead(string name, out PlayerState state)
     {
         state = default;
@@ -40,6 +52,7 @@ internal static class LocalPlayer
         state.Feet = controller.transform.position; // PersistentPlayer itself doesn't move
         state.Yaw = angles.y;
         state.Pitch = angles.x;
+        state.Eyes = look.position.y - state.Feet.y;
         var tool = _tool?.EquippedToolId;
         state.Tool = tool == null || tool == ToolIds.Hands ? "" : tool;
         var carry = Carry?.CarryBehaviourState;
@@ -49,7 +62,7 @@ internal static class LocalPlayer
             state.LeftItem = Carryables.KeyOf(carry.LeftCarryable);
         }
 
-        if (_crouch?.CrouchBehaviourState?.IsCrouching == true || _slide?.SlideBehaviourState?.IsSliding == true) state.Flags |= PlayerFlags.Crouching;
+        if (IsLow) state.Flags |= PlayerFlags.Crouching;
         if (_jump?.JumpState?.IsGrounded == false && MovingUpOrDown(state.Feet.y)) state.Flags |= PlayerFlags.Airborne;
         if (Flashlight?.FlashlightBehaviourState?.IsOn == true) state.Flags |= PlayerFlags.FlashlightOn;
         if (HandVacuum?.IsSucking == true || Shovel?.IsSweeping == true) state.Flags |= PlayerFlags.UsingTool;

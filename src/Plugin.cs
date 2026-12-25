@@ -9,7 +9,7 @@ using PlayroomsCoop.Diagnostics;
 
 namespace PlayroomsCoop;
 
-[BepInPlugin(Id, "Playrooms Coop", "0.15.0")]
+[BepInPlugin(Id, "Playrooms Coop", "0.16.0")]
 public class Plugin : BasePlugin
 {
     private const string Id = "playrooms.coop";

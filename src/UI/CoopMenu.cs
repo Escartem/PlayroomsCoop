@@ -117,6 +117,7 @@ public class CoopMenu : MonoBehaviour
         if (refresh) _nextRefresh = Time.unscaledTime + RefreshInterval;
         if (_join?.IsOpen == true) TryJoin(() => Tick(_join, refresh));
         if (_program?.IsOpen == true) TryProgram(() => Tick(_program, refresh));
+        StatsSwitch.Tick();
         _notices.Tick(WorldCopy.InMenu ? _join : _program?.IsOpen == true ? _program : null);
     }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
@@ -17,18 +18,15 @@ internal sealed class ModelData
     public float[] BoneWeights;
     public readonly List<(string Name, int[] Triangles)> Submeshes = new(); // textures are in TexturePack
 
+    // From the head bone to between the eyes
+    public const float NeckToFace = 0.11f;
+
+    public float FaceHeight => Heads[Array.IndexOf(Bones, "Head")].Y + NeckToFace;
+
     public static ModelData Load(string path)
     {
         using var r = PackedFile.Open(path, "PCM2");
-        var bones = r.ReadInt32();
-        var m = new ModelData { Bones = new string[bones], Parents = new int[bones], Heads = new Vector3[bones] };
-        for (var i = 0; i < bones; i++)
-        {
-            m.Bones[i] = r.ReadString();
-            m.Parents[i] = r.ReadInt32();
-            m.Heads[i] = ReadVector3(r);
-        }
-
+        var m = ReadBones(r);
         var count = r.ReadInt32();
         m.Positions = new Vector3[count];
         m.Normals = new Vector3[count];
@@ -50,6 +48,27 @@ internal sealed class ModelData
             var triangles = new int[r.ReadInt32()];
             for (var i = 0; i < triangles.Length; i++) triangles[i] = r.ReadInt32();
             m.Submeshes.Add((name, triangles));
+        }
+
+        return m;
+    }
+
+    // Much faster than reading the whole file
+    public static ModelData LoadBones(string path)
+    {
+        using var r = PackedFile.Open(path, "PCM2");
+        return ReadBones(r);
+    }
+
+    private static ModelData ReadBones(BinaryReader r)
+    {
+        var bones = r.ReadInt32();
+        var m = new ModelData { Bones = new string[bones], Parents = new int[bones], Heads = new Vector3[bones] };
+        for (var i = 0; i < bones; i++)
+        {
+            m.Bones[i] = r.ReadString();
+            m.Parents[i] = r.ReadInt32();
+            m.Heads[i] = ReadVector3(r);
         }
 
         return m;

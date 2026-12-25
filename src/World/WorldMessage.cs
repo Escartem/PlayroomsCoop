@@ -7,4 +7,5 @@ internal enum WorldMessage : byte
     Door, Doors, Cookie, CookieGone, Cue, CueEnd, Splash, Glitch, Bonus, Boost, Reset, NightGift, Gingerbread, News,
     GameOver, Ready, AllReady, Help, Board, PitBalls, PitCheck, PitAsk, PitContents, Flights,
     BallsRolling, BallsRested, Scream, CatPose, CatPet, CatPull, CatVoice, CatKnock, RoomFigures,
+    Stats, StatsAsk, StatsLists,
 }

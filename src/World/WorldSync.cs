@@ -46,6 +46,7 @@ internal sealed partial class WorldSync : IDisposable
     public readonly Pits Pits;
     public readonly Flights Flights;
     public readonly Cat Cat;
+    public readonly PlayerStats Stats;
 
     // Null when not connected. The hooks use this.
     public static WorldSync Current { get; private set; }
@@ -100,6 +101,7 @@ internal sealed partial class WorldSync : IDisposable
             (Gingerbreads = new Gingerbreads(this)), (News = new News(this)), (Deaths = new Deaths(this)),
             (HelpPage = new HelpPage(this)), (Pits = new Pits(this)), (Flights = new Flights(this)),
             new Boards(this), new Doors(this), new Chairs(this), new RollingBalls(this), (Cat = new Cat(this)), new RoomFigures(this),
+            (Stats = new PlayerStats(this)),
         };
         session.World += OnMessage;
         session.Transport.Joined += OnJoined;
@@ -257,7 +259,8 @@ internal sealed partial class WorldSync : IDisposable
         // Not everyone is back at the last save at the same moment
         if (message is WorldMessage.Balls or WorldMessage.BallBack or WorldMessage.Loose or WorldMessage.LooseGone
             or WorldMessage.GoldRise or WorldMessage.GoldMove or WorldMessage.GoldTurned or WorldMessage.Board
-            or WorldMessage.PitBalls or WorldMessage.PitCheck or WorldMessage.PitAsk or WorldMessage.PitContents or WorldMessage.BallsRested)
+            or WorldMessage.PitBalls or WorldMessage.PitCheck or WorldMessage.PitAsk or WorldMessage.PitContents or WorldMessage.BallsRested
+            or WorldMessage.Stats)
         {
             var era = r.PeekInt();
             if (era > Era) KeepForLater(from, r);

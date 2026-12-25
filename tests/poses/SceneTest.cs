@@ -9,7 +9,9 @@ namespace PlayroomsCoop;
 internal static class SceneTest
 {
     private const float ViewYaw = 30f;
-    private const float OnFloor = 0.055f; // a toe below this is on the floor
+    private const float NearFloor = 0.02f, DeepestToe = 0.03f; // from where the toe is when standing
+
+    private static float ToeRest => Model.Heads[Array.IndexOf(Model.Bones, "Toe_L")].Y; // lower in flat shoes than in heels
 
     // Heading is in degrees away from the view
     private sealed record Scene(string Name, float Speed, int[] Frames, float Heading = 0f, bool Crouch = false,
@@ -72,7 +74,7 @@ internal static class SceneTest
                 var toe = rig.Point("Toe_L");
                 lowest = MathF.Min(lowest, MathF.Min(toe.Y, rig.Point("Toe_R").Y));
                 var toeNow = position + Vector3.Transform(toe, Rig.Yaw(rig.BodyYaw));
-                if (toe.Y < OnFloor && toeBefore != Vector3.Zero)
+                if (toe.Y < ToeRest + NearFloor && toeBefore != Vector3.Zero)
                 {
                     slide += Vector3.Dot(toeNow - toeBefore, Vector3.Transform(Vector3.UnitZ, heading)) / Frame;
                     slideFrames++;
@@ -88,6 +90,6 @@ internal static class SceneTest
         var averageSlide = slideFrames > 0 ? slide / slideFrames : 0f;
         Check($"{scene.Name,-11} {rig.Speed:F2} m/s, lowest toe {lowest:F3} m, feet slide {averageSlide:F2} m/s, cloth {overlap * 1000:F0} mm in the body, " +
               $"fastest turn {fastest:F0} deg/frame ({fastestBone})",
-            isFinite && overlap < 0.02f && lowest > 0f && fastest < 40f && MathF.Abs(rig.Speed - scene.Speed) < 0.1f);
+            isFinite && overlap < 0.02f && lowest > ToeRest - DeepestToe && fastest < 40f && MathF.Abs(rig.Speed - scene.Speed) < 0.1f);
     }
 }

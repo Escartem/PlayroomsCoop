@@ -205,7 +205,8 @@ internal sealed partial class WorldSync
                 if (_host.FromPlayer(from, change) is { } write) WriteNumbers(new() { write });
                 break;
             case WorldMessage.RobotPressed or WorldMessage.Took or WorldMessage.PutDown or WorldMessage.Deposit or WorldMessage.Chairs
-                or WorldMessage.Ready or WorldMessage.PitAsk or WorldMessage.Flights or WorldMessage.BallsRolling or WorldMessage.CatPet or WorldMessage.CatPull:
+                or WorldMessage.Ready or WorldMessage.PitAsk or WorldMessage.Flights or WorldMessage.BallsRolling or WorldMessage.CatPet or WorldMessage.CatPull
+                or WorldMessage.Stats or WorldMessage.StatsAsk:
                 OnSharedMessage(from, message, r); // these parts pass it on themselves
                 break;
             default:

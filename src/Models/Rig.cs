@@ -21,8 +21,10 @@ internal sealed class Rig
 {
     private const float PalmLength = 0.06f; // from the wrist
     private const float FingerCurl = 38f; // degrees per joint
-    private const float CrouchDepth = 0.34f;
-    private const float RestingArm = 9f, RestingElbow = 14f, RestingFingers = 14f; // degrees
+    public const float CrouchDepth = 0.34f;
+    private const float RestingArm = 15f, RestingElbow = 24f, RestingWrist = 12f, RestingFingers = 20f; // degrees
+    private const float Loose = 0.25f; // how much of the animation's arm movement stays
+    private const float Sway = 1.6f, SwaySpeed = 1.3f; // degrees, and radians per second
 
     public readonly Quaternion[] Local;
     public Vector3 HipOffset;
@@ -224,7 +226,7 @@ internal sealed class Rig
         }
     }
 
-    // Lowers an arm, the animations hold them too far out
+    // Lowers an arm, the animations hold them too far out. It stays bent and sways a little.
     private void Hang(string upperName, string lowerName, float weight)
     {
         int upper = Bone(upperName), lower = Bone(lowerName);
@@ -232,11 +234,14 @@ internal sealed class Rig
         var side = _offsets[upper].X < 0f ? -1f : 1f;
         var away = MathF.Atan2(down.X * side, -down.Y) * 180f / MathF.PI;
         weight *= (1f - 0.45f * _moving) * (1f - _air);
-        if (weight < 0.01f || away is < RestingArm or > 90f) return;
-        var inwards = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * (RestingArm - away) * weight * MathF.PI / 180f);
+        var breath = Sway * MathF.Sin(_time * SwaySpeed + 0.4f * side) * (1f - _moving);
+        var rest = RestingArm + breath + Loose * (away - RestingArm);
+        if (weight < 0.01f || away < rest || away > 90f) return;
+        var inwards = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * (rest - away) * weight * MathF.PI / 180f);
         var parent = _global[_model.Parents[upper]];
         var first = inwards * _global[upper];
-        var second = Pitch(-RestingElbow * weight * (1f - _moving)) * (first * Local[lower]);
+        var bend = weight * (1f - _moving);
+        var second = Yaw(-side * RestingWrist * bend) * Pitch(-(RestingElbow + breath) * bend) * (first * Local[lower]);
         Local[upper] = Quaternion.Inverse(parent) * first;
         Local[lower] = Quaternion.Inverse(first) * second;
     }

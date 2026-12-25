@@ -6,6 +6,16 @@ namespace PlayroomsCoop;
 // How much a flashlight blinds someone. No Unity here, the tests use it.
 internal static class Glare
 {
+    private const int Spots = 5; // checked between eye and face
+
+    // Others aim at the model's face, not at the camera. Hitting either, or in between, blinds.
+    public static float Amount(Vector3 light, Vector3 beam, float angle, float range, Vector3 eye, Vector3 face, Vector3 view)
+    {
+        var most = 0f;
+        for (var i = 0; i < Spots; i++) most = MathF.Max(most, Amount(light, beam, angle, range, Vector3.Lerp(eye, face, i / (Spots - 1f)), view));
+        return most;
+    }
+
     // From 0 to 1. The angle is the whole cone, in degrees.
     public static float Amount(Vector3 light, Vector3 beam, float angle, float range, Vector3 eye, Vector3 view)
     {

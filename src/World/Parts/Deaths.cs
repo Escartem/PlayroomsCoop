@@ -50,6 +50,7 @@ internal sealed class Deaths : WorldPart
     public void OnDied(string killer)
     {
         if (!World.IsOpen || World.IsApplying) return;
+        StatsBook.Victim = null;
         var w = World.Begin(WorldMessage.Died);
         w.Put(Plugin.Settings.PlayerName);
         w.Put(killer ?? "");
@@ -82,7 +83,7 @@ internal sealed class Deaths : WorldPart
         switch (message)
         {
             case WorldMessage.Died:
-                DieToo(r.GetString(), r.GetString());
+                DieToo(from, r.GetString(), r.GetString());
                 return true;
             case WorldMessage.GameOver:
                 ShowGameOver();
@@ -128,10 +129,11 @@ internal sealed class Deaths : WorldPart
         Go();
     }
 
-    private void DieToo(string name, string killer)
+    private void DieToo(int player, string name, string killer)
     {
         CoopNet.Instance.Say($"{name} was caught, the day starts over");
         if (World.Enemies.IsDeathFlowActive) return; // caught at the same time
+        if (World.IsHost) World.Stats.OnCaught(player);
         _waitForScare ??= DelegateSupport.ConvertDelegate<Il2CppSystem.Action<Il2CppSystem.Action>>(
             new Action<Il2CppSystem.Action>(showGameOver => _showGameOver = showGameOver));
         _showBy = Time.unscaledTime + LongestScare;

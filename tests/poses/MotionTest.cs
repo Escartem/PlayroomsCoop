@@ -21,19 +21,23 @@ internal static class MotionTest
     private static void Rest()
     {
         var rig = NewRig();
-        var widest = 0f;
-        for (var frame = 0; frame < 300; frame++)
+        float widest = 0f, narrowest = 180f, straightest = 180f;
+        for (var frame = 0; frame < 900; frame++)
         {
             rig.Update(Frame, new RigInput());
             if (frame < 60) continue;
             foreach (var side in new[] { "_L", "_R" })
             {
-                var arm = rig.Point("Elbow" + side) - rig.Point("Arm" + side);
-                widest = MathF.Max(widest, MathF.Atan2(MathF.Abs(arm.X), -arm.Y) * 180f / MathF.PI);
+                var upper = rig.Point("Elbow" + side) - rig.Point("Arm" + side);
+                var lower = rig.Point("Wrist" + side) - rig.Point("Elbow" + side);
+                var away = MathF.Atan2(MathF.Abs(upper.X), -upper.Y) * 180f / MathF.PI;
+                (widest, narrowest) = (MathF.Max(widest, away), MathF.Min(narrowest, away));
+                straightest = MathF.Min(straightest, MathF.Acos(Vector3.Dot(Vector3.Normalize(upper), Vector3.Normalize(lower))) * 180f / MathF.PI);
             }
         }
 
-        Check($"standing still, the arms hang down (at most {widest:F0} degrees away from the body)", widest < 15f);
+        Check($"standing still, the arms hang loosely ({narrowest:F0} to {widest:F0} degrees away from the body, elbows bent by {straightest:F0} or more)",
+            narrowest > 12f && widest < 30f && widest - narrowest > 1f && straightest > 10f);
     }
 
     private static void Jump()

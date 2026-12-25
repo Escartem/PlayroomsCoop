@@ -27,6 +27,7 @@ internal struct PlayerState
     public Vector3 Feet;
     public float Yaw;
     public float Pitch;
+    public float Eyes; // camera height above the feet
     public PlayerFlags Flags;
     public string Tool;
     public string RightItem; // see Carryables
@@ -40,7 +41,7 @@ internal struct PlayerState
         w.Put(Name ?? "", MaxText);
         w.Put(Model ?? "", MaxText);
         w.Put(Feet.x); w.Put(Feet.y); w.Put(Feet.z);
-        w.Put(Yaw); w.Put(Pitch);
+        w.Put(Yaw); w.Put(Pitch); w.Put(Eyes);
         w.Put((byte)Flags);
         w.Put(Tool ?? "", MaxText);
         w.Put(RightItem ?? "", MaxText);
@@ -59,6 +60,7 @@ internal struct PlayerState
             s.Feet = new Vector3(r.GetFloat(), r.GetFloat(), r.GetFloat());
             s.Yaw = r.GetFloat();
             s.Pitch = r.GetFloat();
+            s.Eyes = r.GetFloat();
             s.Flags = (PlayerFlags)r.GetByte();
             s.Tool = r.GetString(MaxText);
             s.RightItem = r.GetString(MaxText);
@@ -71,6 +73,6 @@ internal struct PlayerState
 
         if (r.AvailableBytes < 0) return false; // read past the end
         return float.IsFinite(s.Time) && float.IsFinite(s.Feet.x) && float.IsFinite(s.Feet.y) && float.IsFinite(s.Feet.z)
-               && float.IsFinite(s.Yaw) && float.IsFinite(s.Pitch);
+               && float.IsFinite(s.Yaw) && float.IsFinite(s.Pitch) && float.IsFinite(s.Eyes);
     }
 }
