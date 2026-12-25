@@ -32,6 +32,9 @@ internal static class Program
         _output = args.ElementAtOrDefault(1);
         if (_output != null) Directory.CreateDirectory(_output);
 
+        var pictures = TexturePack.Load(Path.Combine(args[0], "textures.bin"));
+        Check($"a texture for each part ({pictures.Count})", pictures.Count == Model.Submeshes.Count && pictures.All(x => x.Pixels.Length == x.Width * x.Height * 4));
+        Check("textures without holes", pictures.All(x => Enumerable.Range(0, x.Width * x.Height).All(i => x.Pixels[i * 4 + 3] == 255)));
         SceneTest.Run();
         MotionTest.Run();
         ClothTest.Run();

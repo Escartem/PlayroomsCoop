@@ -13,7 +13,7 @@ internal sealed class Session : IDisposable
 
     public delegate bool StateSource(out PlayerState state);
 
-    public const string Version = "PlayroomsCoop-7";
+    public const string Version = "PlayroomsCoop-12";
     private const float SendInterval = 0.05f;
     private const float HideAfter = 3f;
     private const float LogInterval = 10f;
@@ -43,12 +43,18 @@ internal sealed class Session : IDisposable
     // Packets for WorldSync, with the sender
     public event Action<int, NetDataReader> World;
 
+    // Whether everyone is in the same world
+    public bool ShowsOthers = true;
+
     // Returns false if there are none
     public Func<NetDataWriter, bool> OwnMonsters;
 
     public Action<int, NetDataReader> OthersMonsters;
 
     public IEnumerable<(int Id, Vector3 Position)> Others => _avatars.Select(x => (x.Key, x.Value.Position));
+
+    // Players to bump into
+    public IEnumerable<Ahead> Solid => _avatars.Values.Select(x => x.Solid).Where(x => x != null);
 
     public Session(ITransport net, StateSource local, string gameVersion, bool showAvatars = true)
     {
@@ -85,7 +91,7 @@ internal sealed class Session : IDisposable
 
         foreach (var (id, avatar) in _avatars.ToArray())
         {
-            if (now - avatar.LastUpdate > HideAfter) Remove(id);
+            if (!ShowsOthers || now - avatar.LastUpdate > HideAfter) Remove(id);
             else avatar.Tick(viewer);
         }
 
@@ -94,14 +100,20 @@ internal sealed class Session : IDisposable
         foreach (var (id, avatar) in _avatars) Log($"player {id} is at {avatar.Position.ToString()}");
     }
 
+    // A player's hand or vacuum nozzle. Null without a body.
+    public Transform HandOf(int id) => _avatars.TryGetValue(id, out var avatar) ? avatar.Hand : null;
+
+    // The others' flashlights that are on
+    public IEnumerable<UnityEngine.Light> Lights => _avatars.Values.Select(x => x.Light).Where(x => x != null);
+
     public string NameOf(int id) => _names.GetValueOrDefault(id, id == 0 ? "The host" : $"Player {id}");
 
-    // Starts a packet that raises World on the other side
-    public static void StartWorldPacket(NetDataWriter writer)
+    // Starts a packet that raises World on the other side. from is the original sender if the host passes it on.
+    public static void StartWorldPacket(NetDataWriter writer, int from = 0)
     {
         writer.Reset();
         writer.Put((byte)Packet.World);
-        writer.Put(0);
+        writer.Put(from);
     }
 
     public void Dispose() => End(TimeSpan.Zero);
@@ -222,7 +234,7 @@ internal sealed class Session : IDisposable
 
     private void Show(int id, PlayerState state)
     {
-        if (!_showAvatars) return;
+        if (!_showAvatars || !ShowsOthers) return;
         if (!_avatars.TryGetValue(id, out var avatar)) _avatars[id] = avatar = new RemoteAvatar(id);
         avatar.SetState(state);
     }

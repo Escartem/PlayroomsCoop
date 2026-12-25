@@ -23,6 +23,19 @@ internal static class DropGiftsOnHost
     private static bool Prefix(ref bool __result) => !WorldSync.IsGuest || (__result = false);
 }
 
+// The golden gift at night. A guest's waits for the host's.
+[HarmonyPatch(typeof(SeasonalNightGift), nameof(SeasonalNightGift.TryAppear))]
+internal static class ShareNightGift
+{
+    private static bool Prefix(int __0, ref bool __result) =>
+        !WorldSync.IsGuest || WorldSync.Current.NightGift.IsThere(__0) || (__result = false);
+
+    private static void Postfix(SeasonalNightGift __instance, int __0, bool __result)
+    {
+        if (__result) WorldSync.Current?.NightGift.OnAppeared(__instance, __0);
+    }
+}
+
 [HarmonyPatch(typeof(SeasonalGiftBox), nameof(SeasonalGiftBox.Drop))]
 internal static class ShareGiftDrop
 {

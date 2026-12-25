@@ -2,7 +2,8 @@ using System;
 
 namespace PlayroomsCoop;
 
-internal enum NumberKind : byte { Statistic, Currency, Skill }
+// Owned, Pick and Candy are for the clean room, see ProfileNumbers
+internal enum NumberKind : byte { Statistic, Currency, Skill, Owned, Pick, Candy }
 
 internal readonly record struct NumberKey(NumberKind Kind, string Name);
 
@@ -12,6 +13,6 @@ internal readonly record struct NumberChange(int Sequence, int Era, NumberKey Ke
     public int On(int value)
     {
         var result = Add ? value + Amount : Amount;
-        return Key.Kind == NumberKind.Currency ? Math.Max(0, result) : result;
+        return Key.Kind is NumberKind.Currency or NumberKind.Candy ? Math.Max(0, result) : result;
     }
 }

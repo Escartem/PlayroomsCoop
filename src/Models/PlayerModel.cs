@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace PlayroomsCoop;
@@ -96,20 +97,22 @@ internal sealed class PlayerModel
         Mesh.bindposes = bindposes;
         Mesh.subMeshCount = Data.Submeshes.Count;
         Materials = new Material[Data.Submeshes.Count];
+        var pictures = TexturePack.Load(Path.Combine(folder, "textures.bin"));
+        if (pictures.Count != Materials.Length) throw new InvalidDataException($"{pictures.Count} textures for {Materials.Length} parts");
         for (var s = 0; s < Materials.Length; s++)
         {
-            var (texture, triangles) = Data.Submeshes[s];
-            Mesh.SetTriangles(triangles, s);
-            Materials[s] = Look.NewMaterial(Color.white, LoadTexture(Path.Combine(folder, Path.GetFileName(texture))));
+            Mesh.SetTriangles(Data.Submeshes[s].Triangles, s);
+            Materials[s] = Look.NewMaterial(Color.white, NewTexture(pictures[s]));
         }
 
         Mesh.RecalculateBounds();
     }
 
-    private static Texture2D LoadTexture(string path)
+    private static Texture2D NewTexture(TexturePack.Picture picture)
     {
-        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
-        if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(path))) throw new InvalidDataException($"can't decode {path}");
+        var texture = new Texture2D(picture.Width, picture.Height, TextureFormat.RGBA32, true) { hideFlags = HideFlags.HideAndDontSave };
+        texture.SetPixels32(MemoryMarshal.Cast<byte, Color32>(picture.Pixels).ToArray());
+        texture.Apply(true, true);
         return texture;
     }
 }

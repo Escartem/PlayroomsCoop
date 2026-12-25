@@ -10,6 +10,7 @@
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GameDir Condition="'$(GameDir)' == ''">$(MSBuildThisFileDirectory)..\</GameDir>
     <PluginDir Condition="'$(PluginDir)' == ''">$(GameDir)BepInEx\plugins\PlayroomsCoop\</PluginDir>
   </PropertyGroup>
@@ -21,6 +22,8 @@
     <Reference Include="core\Il2CppInterop.Runtime.dll" Private="false" />
     <Reference Include="core\Il2CppInterop.Common.dll" Private="false" />
     <Reference Include="interop\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="interop\Il2CppSystem.Core.dll" Private="false" />
+    <Reference Include="interop\UnityEngine.MathematicsModule.dll" Private="false" />
     <Reference Include="interop\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="interop\UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="interop\UnityEngine.PhysicsModule.dll" Private="false" />
@@ -33,27 +36,36 @@
     <Reference Include="interop\Unity.InputSystem.dll" Private="false" />
     <Reference Include="interop\Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="interop\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="interop\UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="interop\Assembly-CSharp.dll" Private="false" />
     <Reference Include="interop\com.twopixels.service-core.runtime.dll" Private="false" />
     <Reference Include="interop\com.twopixels.statistic-service.runtime.dll" Private="false" />
+    <Reference Include="interop\com.twopixels.localization-service.runtime.dll" Private="false" />
     <Reference Include="interop\com.twopixels.utilities.runtime.dll" Private="false" />
     <Reference Include="interop\EasySave3.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="src\**\*.cs" />
+    <EmbeddedResource Include="src\UI\Coop.png" LogicalName="Coop.png" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="LiteNetLib" Version="1.3.5" />
   </ItemGroup>
 
-  <Target Name="Deploy" AfterTargets="Build">
-    <Copy SourceFiles="relay.txt" DestinationFolder="$(PluginDir)" Condition="Exists('relay.txt')" />
-    <Copy SourceFiles="$(TargetPath);$(TargetDir)LiteNetLib.dll" DestinationFolder="$(PluginDir)" />
+  <Target Name="Dist" AfterTargets="Build">
     <ItemGroup>
       <ModelFile Include="models\**\*" />
     </ItemGroup>
+    <RemoveDir Directories="dist\PlayroomsCoop\models" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)LiteNetLib.dll" DestinationFolder="dist\PlayroomsCoop" />
+    <Copy SourceFiles="@(ModelFile)" DestinationFolder="dist\PlayroomsCoop\models\%(RecursiveDir)" />
+  </Target>
+
+  <Target Name="Deploy" AfterTargets="Dist">
+    <Copy SourceFiles="relay.txt" DestinationFolder="$(PluginDir)" Condition="Exists('relay.txt')" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)LiteNetLib.dll" DestinationFolder="$(PluginDir)" />
     <Copy SourceFiles="@(ModelFile)" DestinationFolder="$(PluginDir)models\%(RecursiveDir)" />
   </Target>
 

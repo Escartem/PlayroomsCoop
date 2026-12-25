@@ -15,12 +15,11 @@ internal sealed class ModelData
     public Vector2[] Uvs;
     public int[] BoneIndices; // four per vertex
     public float[] BoneWeights;
-    public readonly List<(string Texture, int[] Triangles)> Submeshes = new();
+    public readonly List<(string Name, int[] Triangles)> Submeshes = new(); // textures are in TexturePack
 
     public static ModelData Load(string path)
     {
-        using var r = new BinaryReader(File.OpenRead(path));
-        if (new string(r.ReadChars(4)) != "PCM1") throw new InvalidDataException($"{path} is not a model");
+        using var r = PackedFile.Open(path, "PCM2");
         var bones = r.ReadInt32();
         var m = new ModelData { Bones = new string[bones], Parents = new int[bones], Heads = new Vector3[bones] };
         for (var i = 0; i < bones; i++)
@@ -47,10 +46,10 @@ internal sealed class ModelData
 
         for (var s = r.ReadInt32(); s > 0; s--)
         {
-            var texture = r.ReadString();
+            var name = r.ReadString();
             var triangles = new int[r.ReadInt32()];
             for (var i = 0; i < triangles.Length; i++) triangles[i] = r.ReadInt32();
-            m.Submeshes.Add((texture, triangles));
+            m.Submeshes.Add((name, triangles));
         }
 
         return m;

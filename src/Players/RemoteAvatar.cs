@@ -21,12 +21,23 @@ internal sealed class RemoteAvatar
     private readonly Slot _toolSlot = new(), _rightSlot = new(), _leftSlot = new();
     private readonly Track<PlayerState> _track = new(Between);
     private readonly PlaybackClock _clock = new();
+    private readonly Ahead _ahead = new();
     private ModelBody _model;
     private Transform _capsule; // instead of a model
     private string _modelName;
+    private Vector3 _nozzle; // from the vacuum's grip
 
     public float LastUpdate { get; private set; }
     public Vector3 Position => _root.transform.position;
+
+    // Where collected balls go: the hands or the vacuum's nozzle
+    public Transform Hand { get; }
+
+    // Null while it's off
+    public Light Light => _flashlight.Light;
+
+    // Null in a hideout
+    public Ahead Solid => _body.activeInHierarchy ? _ahead : null;
 
     private sealed class Slot
     {
@@ -42,6 +53,9 @@ internal sealed class RemoteAvatar
         UnityEngine.Object.DontDestroyOnLoad(_root);
         _body = new GameObject("Body");
         _body.transform.SetParent(_root.transform, false);
+
+        Hand = new GameObject("Hand").transform;
+        Hand.SetParent(_body.transform, false);
 
         _flashlight = new HeldFlashlight(_body.transform);
 
@@ -63,6 +77,7 @@ internal sealed class RemoteAvatar
         if (!_root.activeSelf) _root.SetActive(true);
         var s = _track.At(_clock.Show(Time.unscaledTime));
         _root.transform.position = s.Feet;
+        _ahead.Show(s.Feet.ToNumerics(), Time.unscaledDeltaTime);
         SetHiding(s);
         SetModel(s.Model);
 
@@ -77,6 +92,7 @@ internal sealed class RemoteAvatar
             _root.transform.rotation = Quaternion.Euler(0f, s.Yaw, 0f);
             _capsule.localScale = new Vector3(0.6f, height / 2f, 0.6f); // Unity capsules are 2 units tall
             _capsule.localPosition = new Vector3(0f, height / 2f, 0f);
+            Hand.localPosition = new Vector3(0f, height * 0.65f, 0.3f);
         }
 
         if (_label == null) return;
@@ -147,6 +163,10 @@ internal sealed class RemoteAvatar
             (input.RightHand, input.LeftHand) = (grip.Right, grip.Left);
         }
 
+        Hand.localPosition = toolKind == GripKind.HandVacuum && _toolSlot.Item != null
+            ? _toolSlot.Item.Root.transform.localPosition + _toolSlot.Item.Root.transform.localRotation * _nozzle
+            : new Vector3(0f, 1.15f + lower, 0.3f);
+
         var lit = s.Has(PlayerFlags.FlashlightOn);
         var flashlight = lit || s.Tool == ToolIds.Flashlight;
         var free = !input.LeftHand.HasValue; // with both hands full, the light comes from the chest
@@ -204,8 +224,11 @@ internal sealed class RemoteAvatar
     {
         if (key == "handvacuum")
         {
-            var visual = LocalPlayer.HandVacuum?.HandVacuumBehaviourData?.ToolVisualTransform;
-            return visual == null ? null : HeldItem.Copy(visual, visual, _body.transform, false);
+            var vacuum = LocalPlayer.HandVacuum?.HandVacuumBehaviourData;
+            var (visual, nozzle) = (vacuum?.ToolVisualTransform, vacuum?.Nozzle);
+            if (visual == null) return null;
+            _nozzle = nozzle == null ? Vector3.zero : Quaternion.Inverse(visual.rotation) * (nozzle.position - visual.position);
+            return HeldItem.Copy(visual, visual, _body.transform, false);
         }
 
         var data = LocalPlayer.Shovel?.ShovelBehaviourData;
@@ -217,7 +240,7 @@ internal sealed class RemoteAvatar
     private HeldItem CopyCarried(string key)
     {
         var source = Carryables.Find(key);
-        return source == null ? null : HeldItem.Copy(source, source, _body.transform, true);
+        return source == null ? null : HeldItem.Copy(source, source, _body.transform, true, Carryables.OnTop(key));
     }
 
     private static PlayerState Between(PlayerState a, PlayerState b, float t)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Il2CppInterop.Runtime.Attributes;
 using TwoPixels.BackroomCleaner;
 using TwoPixels.Player;
@@ -20,9 +21,11 @@ public class CoopNet : MonoBehaviour
 
     private readonly Queue<(float Time, PlayerState State)> _echo = new();
     private readonly Monsters _monsters = new();
+    private readonly Dazzle _dazzle = new();
     private Session _session;
     private Session _echoSession; // fake second player for testing alone
     private WorldSync _world;
+    private bool _leaving;
     private string _leaveBecause;
     private bool _alone;
     private bool _ranInBackground;
@@ -78,20 +81,22 @@ public class CoopNet : MonoBehaviour
         _session?.End(wait);
         _echoSession?.Dispose();
         if (_session != null) RunInBackground(_ranInBackground);
-        (_session, _echoSession, _world, _alone, _leaveBecause) = (null, null, null, false, null);
+        (_session, _echoSession, _world, _alone, _leaving, _leaveBecause) = (null, null, null, false, false, null);
         _monsters.Reset();
+        _dazzle.Clear();
         _echo.Clear();
     }
 
     // Leaves at the end of the frame, for calls from inside the session
     [HideFromIl2Cpp]
-    internal void LeaveSoon(string because) => _leaveBecause = because;
+    internal void LeaveSoon(string because) => (_leaving, _leaveBecause) = (true, because);
 
     [HideFromIl2Cpp]
-    internal void Say(string text)
+    internal void Say(string text, bool mustSee = false)
     {
         Plugin.Logger.LogInfo($"[net] {text}");
         (_notice, _noticeUntil) = (text, Time.unscaledTime + NoticeTime);
+        CoopMenu.Instance?.Show(text, mustSee);
     }
 
     [HideFromIl2Cpp]
@@ -133,25 +138,41 @@ public class CoopNet : MonoBehaviour
             if (_alone && _echoSession == null) StartEcho();
             var player = PersistentPlayer.Instance;
             var viewer = player == null ? null : player.CameraInteractTransform;
+            _session.ShowsOthers = _world?.IsOpen != false;
             _session.Tick(viewer);
             _echoSession?.Tick(null);
             _monsters.Tick(viewer, _session.NameOf);
+            _dazzle.Tick(viewer, _session.Lights);
             Hideouts.Tick();
             _world?.Tick();
             KeepTimeRunning();
 
-            var reason = _session.Transport is RelayTransport { Stopped: true } relay ? relay.Status
-                : _session.HostLeft ? "The host left the game" : _leaveBecause;
-            if (reason == null) return;
+            var reason = _session.HostLeft ? "The host closed the room"
+                : _session.Transport is RelayTransport { Stopped: true } relay ? relay.Status : _leaveBecause;
+            if (reason == null && !_leaving) return;
             Leave();
-            Say(reason);
+            if (reason != null) Say(reason, mustSee: true);
+            else Plugin.Logger.LogInfo("[net] left the room by going to the main menu");
         }
         catch (Exception e)
         {
             Plugin.Logger.LogError($"[net] stopped: {e}");
             Leave();
-            Say("Co-op stopped because of an error, see BepInEx\\LogOutput.log");
+            Say("Co-op stopped because of an error, see BepInEx\\LogOutput.log", mustSee: true);
         }
+    }
+
+    // Keeps this player from walking through the others
+    [HideFromIl2Cpp]
+    internal void Bump(PlayerBehaviourController player)
+    {
+        if (_world is { HasCompany: false } || player == null || SeasonalHideout.Occupied != null) return;
+        var body = player.Rigidbody;
+        if (body == null) return;
+        var at = player.transform.position.ToNumerics();
+        var before = body.linearVelocity.ToNumerics();
+        var after = _session.Solid.Aggregate(before, (speed, other) => Contact.Limit(speed, at, other));
+        if (after != before) body.linearVelocity = after.ToUnity();
     }
 
     private void OnDestroy() => Leave();
@@ -182,9 +203,9 @@ public class CoopNet : MonoBehaviour
         _session = new Session(net, ReadLocal, Application.version);
         _alone = alone;
         if (!alone) _world = new WorldSync(_session);
-        _session.OwnMonsters = w => _monsters.Write(w, Vector3.zero);
+        _session.OwnMonsters = w => _world?.IsOpen != false && _monsters.Write(w, Vector3.zero);
         _session.OthersMonsters = _monsters.Read;
-        _session.Notice += Say;
+        _session.Notice += text => Say(text);
         _ranInBackground = Application.runInBackground;
         RunInBackground(true); // keep sending while alt-tabbed
     }
@@ -215,9 +236,12 @@ public class CoopNet : MonoBehaviour
         _echoSession.OwnMonsters = w => _monsters.Write(w, EchoOffset);
     }
 
+    // False in the main menu and while loading
     [HideFromIl2Cpp]
-    private static bool ReadLocal(out PlayerState state)
+    private bool ReadLocal(out PlayerState state)
     {
+        state = default;
+        if (_world?.IsOpen == false) return false;
         var found = LocalPlayer.TryRead(Plugin.Settings.PlayerName, out state);
         state.Model = Plugin.Settings.Model;
         return found;

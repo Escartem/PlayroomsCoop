@@ -28,6 +28,9 @@ internal sealed class HeldFlashlight
         _root.SetActive(false);
     }
 
+    // Null while it's off
+    public Light Light => _on && _light != null && _light.isActiveAndEnabled ? _light : null;
+
     public void Set(bool held, bool on, bool showBody, Vector3 position, Quaternion rotation)
     {
         if (_root.activeSelf != held) _root.SetActive(held);

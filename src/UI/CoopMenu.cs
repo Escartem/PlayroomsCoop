@@ -1,24 +1,27 @@
 using System;
 using Il2CppInterop.Runtime.Attributes;
 using TwoPixels.Player;
+using TwoPixels.Windows95;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace PlayroomsCoop;
 
-// The co-op panel, opened with F8.
+// Adds the co-op windows and shows the mod's messages. Shift+F8 opens a plain panel for tests.
 // It's keyboard only, OnGUI gets no clicks with the new input system. Enter and Escape are taken by the game.
 public class CoopMenu : MonoBehaviour
 {
-    private const Key FirstKey = Key.Quote, LastKey = Key.Digit0; // any of these can be a letter on some layout
-    private const float HintTime = 15f;
-    private const int MaxName = 20;
+    private const float RefreshInterval = 0.25f;
     private const string Title = "<b>CO-OP</b>";
 
+    private readonly Notices _notices = new();
     private string _typed = "";
     private string _name; // while typing a new one
     private bool _open;
     private bool _failed;
+    private JoinWindow _join;
+    private HostProgram _program;
+    private float _nextRefresh;
     private PlayerInput _silenced;
     private GUIStyle _style;
     private GUIContent _content;
@@ -26,7 +29,67 @@ public class CoopMenu : MonoBehaviour
 
     public CoopMenu(IntPtr pointer) : base(pointer) { }
 
-    private void Start() => useGUILayout = false;
+    internal static CoopMenu Instance { get; private set; }
+
+    private void Start()
+    {
+        Instance = this;
+        useGUILayout = false;
+    }
+
+    [HideFromIl2Cpp]
+    internal void Show(string text, bool mustSee) => _notices.Add(text, mustSee);
+
+    [HideFromIl2Cpp]
+    internal void AddToMainMenu(Windows95MainMenu menu) => TryJoin(() => _join = new JoinWindow(menu));
+
+    [HideFromIl2Cpp]
+    internal void LinkMainMenu() => TryJoin(() => _join?.Link());
+
+    // Host only, guests leave through the main menu
+    [HideFromIl2Cpp]
+    internal void AddToDesktop(Windows95Desktop desktop)
+    {
+        if (WorldCopy.IsCopy || _program?.IsOn(desktop) == true) return;
+        TryProgram(() => _program = new HostProgram(desktop));
+    }
+
+    // The desktop's icons plus Coop.exe, or null for no change
+    [HideFromIl2Cpp]
+    internal Il2CppSystem.Collections.Generic.IEnumerable<Win95ListRow> WithIcon(
+        Windows95Desktop desktop, Il2CppSystem.Collections.Generic.IEnumerable<Win95ListRow> icons)
+    {
+        Il2CppSystem.Collections.Generic.IEnumerable<Win95ListRow> all = null;
+        if (_program?.IsOn(desktop) == true) TryProgram(() => all = _program.WithIcon(icons));
+        return all;
+    }
+
+    [HideFromIl2Cpp]
+    internal void LinkProgram(Windows95Desktop desktop, Windows95Window window)
+    {
+        if (_program?.IsOn(desktop) == true) TryProgram(() => _program.FillGroup(window));
+    }
+
+    [HideFromIl2Cpp]
+    private void TryJoin(Action action) => Try("the main menu", action, () => _join = null);
+
+    [HideFromIl2Cpp]
+    private void TryProgram(Action action) => Try("the computer", action, () => _program = null);
+
+    // Game updates can break the windows, the panel has to work anyway
+    [HideFromIl2Cpp]
+    private static void Try(string what, Action action, Action giveUp)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"[menu] can't use {what}, Shift+F8 opens a plain panel instead: {e}");
+            giveUp();
+        }
+    }
 
     private void Update()
     {
@@ -34,9 +97,10 @@ public class CoopMenu : MonoBehaviour
         try
         {
             var keys = Keyboard.current;
-            if (keys == null || CoopNet.Instance == null) return;
-            if (Pressed(keys, Key.F8)) SetOpen(!_open);
-            else if (_open) ReadKeys(keys, CoopNet.Instance);
+            if (CoopNet.Instance == null) return;
+            if (keys != null && Typing.Pressed(keys, Key.F8) && (_open || keys.shiftKey.isPressed)) SetOpen(!_open);
+            else if (keys != null && _open) ReadKeys(keys, CoopNet.Instance);
+            TickWindows();
         }
         catch (Exception e)
         {
@@ -46,15 +110,29 @@ public class CoopMenu : MonoBehaviour
         }
     }
 
+    [HideFromIl2Cpp]
+    private void TickWindows()
+    {
+        var refresh = Time.unscaledTime >= _nextRefresh;
+        if (refresh) _nextRefresh = Time.unscaledTime + RefreshInterval;
+        if (_join?.IsOpen == true) TryJoin(() => Tick(_join, refresh));
+        if (_program?.IsOpen == true) TryProgram(() => Tick(_program, refresh));
+        _notices.Tick(WorldCopy.InMenu ? _join : _program?.IsOpen == true ? _program : null);
+    }
+
+    [HideFromIl2Cpp]
+    private static void Tick(CoopWindow window, bool refresh)
+    {
+        window.Tick();
+        if (refresh) window.Refresh();
+    }
+
     private void OnGUI()
     {
-        var net = CoopNet.Instance;
-        if (_failed || net == null) return;
-        var text = _open ? Panel(net) : net.Notice ?? (Time.unscaledTime < HintTime ? "Co-op: press F8" : null);
-        if (text == null) return;
+        if (_failed || !_open || CoopNet.Instance == null) return;
         try
         {
-            Draw(text);
+            Draw(Panel(CoopNet.Instance));
         }
         catch (Exception e)
         {
@@ -68,20 +146,20 @@ public class CoopMenu : MonoBehaviour
     [HideFromIl2Cpp]
     private void ReadKeys(Keyboard keys, CoopNet net)
     {
-        if (Pressed(keys, Key.F7) || _name != null)
+        if (Typing.Pressed(keys, Key.F7) || _name != null)
         {
             ReadName(keys);
             return;
         }
 
-        if (Pressed(keys, Key.F6)) Plugin.Settings.Model = PlayerModel.After(Plugin.Settings.Model);
-        else if (Pressed(keys, Key.F9) && net.Active) net.Leave();
-        else if (Pressed(keys, Key.F9) && CoopNet.Relay != null) net.HostRoom();
-        else if (Pressed(keys, Key.F10) && !net.Active) net.TryAlone();
-        else if (Pressed(keys, Key.F11) && !net.Active && WorldCopy.InWorld && !WorldCopy.IsCopy) TryCopy();
-        else if (Pressed(keys, Key.Backspace) && _typed.Length > 0) _typed = _typed[..^1];
+        if (Typing.Pressed(keys, Key.F6)) Plugin.Settings.Model = PlayerModel.After(Plugin.Settings.Model);
+        else if (Typing.Pressed(keys, Key.F9) && net.Active) net.Leave();
+        else if (Typing.Pressed(keys, Key.F9) && CoopNet.Relay != null) net.HostRoom();
+        else if (Typing.Pressed(keys, Key.F10) && !net.Active) net.TryAlone();
+        else if (Typing.Pressed(keys, Key.F11) && !net.Active && WorldCopy.InWorld && !WorldCopy.IsCopy) TryCopy();
+        else if (Typing.Pressed(keys, Key.Backspace) && _typed.Length > 0) _typed = _typed[..^1];
 
-        var letter = Letter(keys);
+        var letter = Typing.Letter(keys);
         if (letter == '\0') return;
         if (keys.ctrlKey.isPressed)
         {
@@ -99,7 +177,7 @@ public class CoopMenu : MonoBehaviour
     [HideFromIl2Cpp]
     private void ReadName(Keyboard keys)
     {
-        if (Pressed(keys, Key.F7))
+        if (Typing.Pressed(keys, Key.F7))
         {
             var name = _name?.Trim();
             if (name?.Length > 0) Plugin.Settings.PlayerName = name;
@@ -107,64 +185,7 @@ public class CoopMenu : MonoBehaviour
             return;
         }
 
-        if (Pressed(keys, Key.Backspace) && _name.Length > 0) _name = _name[..^1];
-        else if (keys.ctrlKey.isPressed)
-        {
-            if (Letter(keys) == 'V') _name = CleanName(GUIUtility.systemCopyBuffer);
-        }
-        else if (Pressed(keys, Key.Space)) _name = CleanName(_name + " ");
-        else if (Symbol(keys) is var c and not '\0') _name = CleanName(_name + c);
-    }
-
-    // Removes line breaks and formatting brackets, and shortens it
-    [HideFromIl2Cpp]
-    private static string CleanName(string text)
-    {
-        var name = "";
-        foreach (var c in text ?? "")
-            if (!char.IsControl(c) && c is not ('<' or '>') && name.Length < MaxName) name += c;
-        return name;
-    }
-
-    // Also digits and signs. Some layouts need Shift for digits.
-    [HideFromIl2Cpp]
-    private static char Symbol(Keyboard keys)
-    {
-        var shift = keys.shiftKey.isPressed;
-        for (var key = FirstKey; key <= LastKey; key++)
-        {
-            if (!Pressed(keys, key)) continue;
-            var label = keys[key].displayName;
-            var shown = label?.Length == 1 ? label[0] : '\0';
-            if (key is >= Key.Digit1 and <= Key.Digit0)
-            {
-                var digit = (char)('0' + (key - Key.Digit1 + 1) % 10);
-                if (char.IsDigit(shown)) return shift ? '\0' : digit;
-                if (shift) return digit;
-            }
-
-            if (char.IsLetter(shown)) return shift ? char.ToUpperInvariant(shown) : char.ToLowerInvariant(shown);
-            return shown is '-' or '_' or '.' ? shown : '\0';
-        }
-
-        for (var key = Key.Numpad0; key <= Key.Numpad9; key++)
-            if (Pressed(keys, key)) return (char)('0' + (key - Key.Numpad0));
-        return '\0';
-    }
-
-    // This frame's letter, in the player's keyboard layout
-    [HideFromIl2Cpp]
-    private static char Letter(Keyboard keys)
-    {
-        for (var key = FirstKey; key <= LastKey; key++)
-        {
-            if (!Pressed(keys, key)) continue;
-            var name = keys[key].displayName;
-            if (name?.Length == 1 && char.ToUpperInvariant(name[0]) is >= 'A' and <= 'Z' and var letter) return letter;
-            if (key is >= Key.A and <= Key.Z) return (char)('A' + (key - Key.A)); // not a Latin layout
-        }
-
-        return '\0';
+        _name = Typing.EditName(keys, _name);
     }
 
     [HideFromIl2Cpp]
@@ -183,16 +204,12 @@ public class CoopMenu : MonoBehaviour
     }
 
     [HideFromIl2Cpp]
-    private static bool Pressed(Keyboard keys, Key key) => keys[key].wasPressedThisFrame;
-
-    [HideFromIl2Cpp]
     private string Panel(CoopNet net)
     {
         var settings = Plugin.Settings;
         if (_name != null) return $"{Title}\n\nYour new name:\n{Big(_name + "_")}\n\nF7  Save it\n{Gray($"F8  Close, keep \"{settings.PlayerName}\"")}";
-        var model = settings.Model.Length > 0 ? settings.Model : "capsule";
         return $"{Title}\n\n{(net.Active ? RoomText(net) : StartText(net))}\n\n" +
-               $"F7  Change your name ({settings.PlayerName})\nF6  Change how others see you ({model})\n{Gray("F8  Close")}";
+               $"F7  Change your name ({settings.PlayerName})\nF6  Change how others see you ({MenuText.Look})\n{Gray("F8  Close")}";
     }
 
     [HideFromIl2Cpp]
@@ -211,7 +228,7 @@ public class CoopMenu : MonoBehaviour
         var alone = "F10  Try it alone (a copy of you follows 3 seconds behind,\n         and elves have a harmless copy beside them)";
         if (WorldCopy.IsCopy) alone += "\n\nThis is a copy of your world, nothing in it is saved";
         else if (WorldCopy.InWorld) alone += "\nF11  Try opening a copy of this world (like quitting to the menu:\n         what you did since this morning is lost)";
-        if (CoopNet.Relay == null) return $"Rooms need the relay's address in\nBepInEx\\plugins\\PlayroomsCoop\\relay.txt\n\n{alone}";
+        if (CoopNet.Relay == null) return $"{MenuText.NoRelay}\n\n{alone}";
 
         var slots = string.Join(" ", _typed.PadRight(RelayTransport.CodeLength, '_').ToCharArray());
         var notice = net.Notice == null ? "" : "\n" + net.Notice;
@@ -231,7 +248,7 @@ public class CoopMenu : MonoBehaviour
         if (_shown != text) (_content, _shown) = (new GUIContent(text), text);
         _style.fontSize = Size;
         var unit = Size;
-        var box = new Rect(unit * 2, unit * 2, unit * 32, unit * (_open ? 24 : 2.4f));
+        var box = new Rect(unit * 2, unit * 2, unit * 32, unit * 24);
         for (var i = 0; i < 3; i++) GUI.Box(box, GUIContent.none, GUI.skin.box); // one alone is too transparent
         GUI.Label(new Rect(box.x + unit, box.y + unit * 0.5f, box.width - unit * 2, box.height - unit), _content, _style);
     }

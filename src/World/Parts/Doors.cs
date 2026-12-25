@@ -25,6 +25,7 @@ internal sealed class Doors : WorldPart
         public bool Known; // the shared state
         public float ChangedAt = float.NegativeInfinity;
         public float TryUntil = float.NegativeInfinity, NextTry;
+        public bool WasAway; // its room was off, so it missed changes
         public bool IsUsable => Part != null && Part.isActiveAndEnabled;
     }
 
@@ -59,8 +60,15 @@ internal sealed class Doors : WorldPart
 
         foreach (var (key, door) in _doors)
         {
-            if (!door.IsUsable) continue;
+            if (!door.IsUsable)
+            {
+                door.WasAway = true;
+                continue;
+            }
+
             var open = door.IsOpen();
+            if (door.WasAway && open != door.Known) (door.TryUntil, door.NextTry) = (now + TryFor, now);
+            door.WasAway = false;
             if (now < door.TryUntil)
             {
                 if (open == door.Known) door.TryUntil = float.NegativeInfinity;

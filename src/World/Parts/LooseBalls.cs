@@ -71,6 +71,18 @@ internal sealed class LooseBalls : WorldPart
         Forget();
     }
 
+    // Null once it's gone
+    public Ball Find(int id) => _balls.TryGetValue(id, out var loose) && loose.IsOut && !IsTurning(id) ? loose.Ball : null;
+
+    public int? IdOf(Ball ball)
+    {
+        foreach (var (id, loose) in _balls) if (loose.Ball != null && loose.Ball.Pointer == ball.Pointer) return id;
+        return null;
+    }
+
+    // Turning golden also moves it, which is shared separately
+    public bool IsTurning(int id) => _turning.ContainsKey(id) || _rising.Contains(id);
+
     // In this game
 
     public void OnGold(Ball ball, Vector3 position, Vector3 velocity)

@@ -1,11 +1,10 @@
 # Relay
 
-A small Cloudflare Worker that passes messages between the players of a room, so that nobody has to open a port. It runs
-on Cloudflare's free plan and stores nothing.
+A small Cloudflare Worker that passes messages between the players. It runs on Cloudflare's free plan.
 
 ## Setting it up
 
-**1. Get an account and Node.js.** Sign up at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up), which needs no
+**1. Get a Cloudflare account and Node.js.** Sign up at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up), which needs no
 credit card, and confirm your email address. Install a current LTS version of [Node.js](https://nodejs.org).
 
 **2. Open a terminal in this folder** (`relay`). All commands below run here.
@@ -23,7 +22,7 @@ Open `wrangler.jsonc` and put the key in place of `REPLACE-ME`:
 "vars": { "KEY": "your key" },
 ```
 
-The key is part of the relay's address and works like a password. Git ignores `wrangler.jsonc`, so it won't be published.
+The key is part of the relay's address and works like a password.
 
 **4. Log in.** This opens your browser, where you allow access:
 
@@ -50,13 +49,11 @@ https://playrooms-relay.<your name>.workers.dev/<your key>
 
 It should say `The relay is running`. Without the right key it says `Not found`.
 
-**7. Tell the mod.** Save the same address, with the key, as the only line of a file named `relay.txt`. Put it in the
-repository's main folder and build the mod, or put it directly into `BepInEx\plugins\PlayroomsCoop`. Restart the game,
-press F8, then F9: you should see a code.
+**7. Tell the mod.** Save the same address, with the key, as the only line of a file named `relay.txt`. Put it directly into `BepInEx\plugins\PlayroomsCoop` and restart the game. You can also put it in the repository's main folder and build the mod.
 
 ## Giving it to friends
 
-Give them your whole `BepInEx\plugins\PlayroomsCoop` folder. It contains `relay.txt`, so they don't have to set up anything.
+Give them your `relay.txt` file or your whole `BepInEx\plugins\PlayroomsCoop` folder so they don't have to set up anything.
 
 Don't publish `relay.txt`. Everyone who has it can open rooms on your account.
 

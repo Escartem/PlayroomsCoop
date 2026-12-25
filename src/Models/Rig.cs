@@ -22,6 +22,7 @@ internal sealed class Rig
     private const float PalmLength = 0.06f; // from the wrist
     private const float FingerCurl = 38f; // degrees per joint
     private const float CrouchDepth = 0.34f;
+    private const float RestingArm = 9f, RestingElbow = 14f, RestingFingers = 14f; // degrees
 
     public readonly Quaternion[] Local;
     public Vector3 HipOffset;
@@ -43,7 +44,7 @@ internal sealed class Rig
 
     private bool _started;
     private Vector3 _lastPosition, _velocity;
-    private float _phase, _time, _crouch, _air, _airTime, _land, _rightHold, _leftHold, _legYaw;
+    private float _phase, _time, _crouch, _air, _airTime, _land, _rightHold, _leftHold, _legYaw, _moving;
     private bool _jumped;
     private Vector3 _rightHand, _leftHand;
 
@@ -138,7 +139,7 @@ internal sealed class Rig
         Clip idle = _clips["idle"], walk = _clips["walk"], run = _clips["run"];
         float walkSpeed = walk.Stride / walk.Length, runSpeed = run.Stride / run.Length;
         var running = Math.Clamp((Speed - walkSpeed) / (runSpeed - walkSpeed), 0f, 1f);
-        var moving = Math.Clamp(Speed / (0.6f * walkSpeed), 0f, 1f);
+        var moving = _moving = Math.Clamp(Speed / (0.6f * walkSpeed), 0f, 1f);
 
         // Legs face the movement, walking backwards plays in reverse
         var heading = Speed > 0.2f ? Angle(MathF.Atan2(_velocity.X, _velocity.Z) * 180f / MathF.PI - BodyYaw) : 0f;
@@ -212,10 +213,32 @@ internal sealed class Rig
         if (input.LeftHand is { } l) _leftHand = _leftHold < 0.01f ? l : Vector3.Lerp(_leftHand, l, Ease(18f, dt));
         _rightHold += ((input.RightHand.HasValue ? 1f : 0f) - _rightHold) * Ease(9f, dt);
         _leftHold += ((input.LeftHand.HasValue ? 1f : 0f) - _leftHold) * Ease(9f, dt);
+        Hang("Arm_R", "Elbow_R", 1f - _rightHold);
+        Hang("Arm_L", "Elbow_L", 1f - _leftHold);
         if (_rightHold > 0.01f) Bend("Arm_R", "Elbow_R", "Wrist_R", _rightHand, new Vector3(0.6f, -1f, -0.5f), _rightHold, _handLength);
         if (_leftHold > 0.01f) Bend("Arm_L", "Elbow_L", "Wrist_L", _leftHand, new Vector3(-0.6f, -1f, -0.5f), _leftHold, _handLength);
         foreach (var (bone, side) in _fingers) // palms face each other at rest
-            Local[bone] = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * FingerCurl * (side > 0f ? _leftHold : _rightHold) * MathF.PI / 180f);
+        {
+            var curl = RestingFingers + (FingerCurl - RestingFingers) * (side > 0f ? _leftHold : _rightHold);
+            Local[bone] = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * curl * MathF.PI / 180f);
+        }
+    }
+
+    // Lowers an arm, the animations hold them too far out
+    private void Hang(string upperName, string lowerName, float weight)
+    {
+        int upper = Bone(upperName), lower = Bone(lowerName);
+        var down = _points[lower] - _points[upper];
+        var side = _offsets[upper].X < 0f ? -1f : 1f;
+        var away = MathF.Atan2(down.X * side, -down.Y) * 180f / MathF.PI;
+        weight *= (1f - 0.45f * _moving) * (1f - _air);
+        if (weight < 0.01f || away is < RestingArm or > 90f) return;
+        var inwards = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * (RestingArm - away) * weight * MathF.PI / 180f);
+        var parent = _global[_model.Parents[upper]];
+        var first = inwards * _global[upper];
+        var second = Pitch(-RestingElbow * weight * (1f - _moving)) * (first * Local[lower]);
+        Local[upper] = Quaternion.Inverse(parent) * first;
+        Local[lower] = Quaternion.Inverse(first) * second;
     }
 
     // Two-bone IK, bending towards the pole

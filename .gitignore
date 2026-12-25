@@ -3,6 +3,7 @@ old/*
 # Build output
 bin/
 obj/
+/dist/
 __pycache__/
 
 # Relay address and key
@@ -14,8 +15,7 @@ relay/wrangler.jsonc
 .wrangler/
 node_modules/
 
-# Player models and files from the game
-/models/
+# Files from the game
 tools/analysis/names.tsv
 *.npz
 

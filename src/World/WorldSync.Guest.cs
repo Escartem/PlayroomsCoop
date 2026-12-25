@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using LiteNetLib.Utils;
+using TwoPixels.BackroomCleaner;
+using TwoPixels.Popups;
 using UnityEngine;
 
 namespace PlayroomsCoop;
@@ -11,16 +13,20 @@ internal sealed partial class WorldSync
     private const float LoadLimit = 30f;
     private const float AnswerTime = 10f; // unconfirmed changes are undone after this
     private const float LostTime = 20f; // reload if day and night differ for this long
-    private const float NightSlack = 3f; // how long this night may go on after the host's
+    private const float NightSlack = 0.5f; // how long this night may go on after the host's
     private const float ClockSlack = 0.75f;
+    private const float ResetTime = 30f; // max wait for the new world after a reset
+    private const int PhaseDay = 0, PhaseToNight = 1, PhaseNight = 2, PhaseToDay = 3; // from DayTimeService
 
     private readonly GuestNumbers _guest = new();
     private readonly List<(NumberKey, int)> _numberParts = new();
     private readonly ParcelInbox _inbox = new();
-    private readonly List<byte[]> _later = new(); // received while loading, or for a later era
+    private readonly List<(int From, byte[] Message)> _later = new(); // received while loading, or for a later era
     private WorldParcel _world, _lastSave;
     private float _hostTimer, _hostTimerAt, _apartSince = -1f;
     private int _hostPhase = -1;
+    private float _resetUntil = -1f;
+    private DayPopup _banner; // of the reset, waiting for the new world
     private bool _asked, _loading, _reloading, _sentHome;
 
     private void OpenGuest()
@@ -38,7 +44,7 @@ internal sealed partial class WorldSync
     private void TickGuest()
     {
         var there = _session.Transport.AnyoneThere;
-        if (!_asked && there && (WorldCopy.InMenu || _open))
+        if (!_asked && there && (WorldCopy.InMenu || (_open && !_sentHome)))
         {
             _asked = true;
             Begin(WorldMessage.Ask);
@@ -49,12 +55,13 @@ internal sealed partial class WorldSync
         Status = _open || !there ? ""
             : _loading ? "Opening the host's world..."
             : _inbox.Progress > 0f ? $"Getting the host's world: {_inbox.Progress:P0}"
-            : _asked ? "Waiting for the host to be in their Christmas run"
+            : _asked ? "Waiting for the host's world"
             : "Go back to the main menu to enter the host's world";
         if (!_open) return;
 
         var now = Time.unscaledTime;
-        FollowClock(now);
+        if (_resetUntil >= 0f && now > _resetUntil) EndReset();
+        if (_resetUntil < 0f) FollowClock(now);
         if (now < _nextSend) return;
         _nextSend = now + SendInterval;
         Balls.Flush();
@@ -63,7 +70,8 @@ internal sealed partial class WorldSync
         CheckNumbers(now);
     }
 
-    private void OnHostMessage(WorldMessage message, NetDataReader r)
+    // from is the original sender if the host passed it on
+    private void OnHostMessage(int from, WorldMessage message, NetDataReader r)
     {
         switch (message)
         {
@@ -74,22 +82,27 @@ internal sealed partial class WorldSync
                 _asked = _loading = false;
                 _sentHome = true;
                 _hostPhase = -1;
-                CoopNet.Instance.Say("The host left the run");
+                CoopNet.Instance.Say("The host is changing worlds, you'll follow in a moment", mustSee: true);
                 WorldCopy.Exit();
                 break;
             case WorldMessage.Numbers:
                 OnNumbers(r);
                 break;
+            case WorldMessage.Reset:
+                if (_open) PlayReset();
+                break;
             case WorldMessage.Clock:
                 (_hostPhase, _hostTimer, _hostTimerAt) = (r.GetByte(), r.GetFloat(), Time.unscaledTime);
+                var day = r.GetInt();
+                if (_hostPhase is PhaseToNight or PhaseNight) _nightDay = day;
                 break;
             case WorldMessage.Balls or WorldMessage.BallBack or WorldMessage.Loose or WorldMessage.LooseGone
                 or WorldMessage.Chairs or WorldMessage.Door or WorldMessage.Doors or WorldMessage.Cookie or WorldMessage.CookieGone
-                or WorldMessage.Boost when _loading:
-                KeepForLater(r);
+                or WorldMessage.Boost or WorldMessage.NightGift or WorldMessage.Board or WorldMessage.PitBalls or WorldMessage.BallsRested when _loading:
+                KeepForLater(from, r);
                 break;
             default:
-                if (_open) OnSharedMessage(0, message, r);
+                if (_open) OnSharedMessage(from, message, r);
                 break;
         }
     }
@@ -147,7 +160,35 @@ internal sealed partial class WorldSync
         Balls.DropUnsent();
         _guesses.Clear();
         _apartSince = -1f;
+        ForgetNight();
         WriteNumbers(_guest.Loaded(parcel.Era, parcel.Numbers));
+        _nextCheck = 0f; // decorations aren't in the save
+        EndReset();
+    }
+
+    // When this game can't catch up with the host's
+    public void AskAgain() => _asked = false;
+
+    // A dry run shows the reset without changing anything
+    private void PlayReset()
+    {
+        _resetUntil = Time.unscaledTime + ResetTime;
+        if (!_enemies.IsDeathFlowActive) Apply(() => SeasonalResetSequence.Play(null, true));
+    }
+
+    // Keeps the banner open until the new world is there. Returns false if it can close.
+    public bool HoldBanner(DayPopup banner)
+    {
+        if (_resetUntil < 0f) return false;
+        _banner = banner;
+        return true;
+    }
+
+    private void EndReset()
+    {
+        _resetUntil = -1f;
+        if (_banner != null) _banner.SetContinueAvailable(true);
+        _banner = null;
     }
 
     // Whether the host's numbers are loaded. Before that, the difference would look earned.
@@ -164,40 +205,44 @@ internal sealed partial class WorldSync
     private void FollowClock(float now)
     {
         if (_hostPhase < 0) return;
-        const int day = 0, toNight = 1, night = 2, toDay = 3;
         var phase = (int)_clock._phase;
-        if (phase == day && _hostPhase == day)
+        var isDay = phase is PhaseDay or PhaseToDay;
+        if (phase == PhaseDay && _hostPhase == PhaseDay)
         {
             var timer = _hostTimer + Mathf.Min(now - _hostTimerAt, ClockInterval);
             if (Mathf.Abs(_clock._timer - timer) > ClockSlack) _clock._timer = timer;
             _clock._timer = Mathf.Min(_clock._timer, Mathf.Max(0f, _clock._currentDayDuration - ClockSlack));
         }
-        else if (phase == day && _hostPhase is toNight or night) _clock._timer = Mathf.Max(_clock._timer, _clock._currentDayDuration);
-        else if (phase == _hostPhase && phase is toNight or toDay) _clock._timer = Mathf.Max(_clock._timer, _hostTimer);
-        else if ((phase == toNight && _hostPhase == night) || (phase == toDay && _hostPhase == day)) _clock._timer = Mathf.Max(_clock._timer, _clock._currentTransitionDuration);
-        else if (phase == night && _hostPhase is toDay or day && _apartSince >= 0f && now - _apartSince > NightSlack) EndNight();
+        else if (phase == PhaseDay && (_hostPhase == PhaseToDay || WokeFirst)) _clock._timer = 0f; // someone is still reading the day's banner
+        else if (phase == PhaseDay) _clock._timer = Mathf.Max(_clock._timer, _clock._currentDayDuration);
+        else if (phase == _hostPhase && phase is PhaseToNight or PhaseToDay) _clock._timer = Mathf.Max(_clock._timer, _hostTimer);
+        else if ((phase == PhaseToNight && _hostPhase is PhaseNight or PhaseToDay) || (phase == PhaseToDay && _hostPhase == PhaseDay))
+            _clock._timer = Mathf.Max(_clock._timer, _clock._currentTransitionDuration);
+        else if (phase == PhaseNight && _hostPhase is PhaseToDay or PhaseDay && _apartSince >= 0f && now - _apartSince > NightSlack) EndNight();
 
-        var together = phase == _hostPhase || _enemies.IsDeathFlowActive;
+        // Can differ for a moment after a death, but not for long
+        var together = (isDay == (_hostPhase is PhaseDay or PhaseToDay) && _guest.HostEra == _guest.Era) || WokeFirst || _enemies.IsDeathFlowActive;
         if (together) _apartSince = -1f;
         else if (_apartSince < 0f) _apartSince = now;
         else if (now - _apartSince > LostTime)
         {
             _apartSince = -1f;
             _asked = false; // asks for the world again
-            Plugin.Logger.LogWarning($"[world] the day is out of step (here {phase}, host {_hostPhase}), asking for the world again");
+            Plugin.Logger.LogWarning(
+                $"[world] out of step (phase {phase}, host {_hostPhase}, era {_guest.Era}, host {_guest.HostEra}), asking for the world again");
         }
     }
 
-    private void KeepForLater(NetDataReader r) => _later.Add(r.RawData.AsSpan(r.Position - 1, r.AvailableBytes + 1).ToArray());
+    private void KeepForLater(int from, NetDataReader r) => _later.Add((from, r.RawData.AsSpan(r.Position - 1, r.AvailableBytes + 1).ToArray()));
 
     private void TakeLater()
     {
         var messages = _later.ToArray();
         _later.Clear();
-        foreach (var message in messages)
+        foreach (var (from, message) in messages)
         {
             var reader = new NetDataReader(message);
-            OnSharedMessage(0, (WorldMessage)reader.GetByte(), reader);
+            OnSharedMessage(from, (WorldMessage)reader.GetByte(), reader);
         }
     }
 }

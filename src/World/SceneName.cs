@@ -23,6 +23,14 @@ internal static class SceneName
         return Finish(hash);
     }
 
+    // For objects the game has its own names for
+    public static int ByName(string name)
+    {
+        var hash = 2166136261u;
+        Mix(ref hash, name);
+        return Finish(hash);
+    }
+
     private static void Mix(ref uint hash, string text)
     {
         foreach (var c in text) hash = (hash ^ c) * 16777619u;

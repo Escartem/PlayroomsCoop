@@ -8,7 +8,7 @@ using UnityEngine;
 namespace PlayroomsCoop;
 
 // The harmless scares, like lamps going out. They play for everyone.
-// Scares with an elf aren't repeated, Monsters shows it to the others.
+// If there's a figure, Monsters shows it and only the scream comes from here.
 internal sealed class Scares : WorldPart
 {
     private const float GlitchReach = 20f;
@@ -18,6 +18,7 @@ internal sealed class Scares : WorldPart
     private readonly Dictionary<int, LightGroupLight> _lamps = new();
     private readonly Dictionary<int, SeasonalEscalator> _escalators = new();
     private readonly Dictionary<string, AudioClip> _clips = new();
+    private readonly Dictionary<int, HorrorApparitionCue> _apparitions = new(); // normal game
     private readonly HashSet<int> _playing = new(); // started by another player
     private bool _found;
     private float _nextSplashSound;
@@ -35,6 +36,7 @@ internal sealed class Scares : WorldPart
         _cues.Clear();
         _lamps.Clear();
         _escalators.Clear();
+        _apparitions.Clear();
         _playing.Clear();
     }
 
@@ -82,6 +84,38 @@ internal sealed class Scares : WorldPart
         World.SendToOthers();
     }
 
+    // Monsters shows the figure
+    public void OnScream(HorrorApparitionCue cue)
+    {
+        var (source, screams, which) = (cue.screamSource, cue.screams, cue._lastScreamIndex);
+        if (World.IsApplying || source == null || screams == null || which < 0 || which >= screams.Length || screams[which] == null) return;
+        var w = World.Begin(WorldMessage.Scream);
+        w.Put(SceneName.ByPath(cue.transform));
+        w.Put((byte)which);
+        w.Put(source.transform.position);
+        World.SendToOthers();
+    }
+
+    private void Scream(int key, int which, Vector3 at)
+    {
+        FindAll();
+        if (!at.IsFinite() || !_apparitions.TryGetValue(key, out var cue) || cue == null || cue.screamSource == null) return;
+        var screams = cue.screams;
+        if (screams == null || which >= screams.Length || screams[which] == null) return;
+
+        // With its own source, this player's scare may need the other one
+        var own = cue.screamSource;
+        var source = new GameObject("CoopScream").AddComponent<AudioSource>();
+        source.transform.position = at;
+        source.outputAudioMixerGroup = own.outputAudioMixerGroup;
+        source.spatialBlend = 1f;
+        source.rolloffMode = own.rolloffMode;
+        source.minDistance = own.minDistance;
+        source.maxDistance = own.maxDistance;
+        source.PlayOneShot(screams[which], cue.screamVolume);
+        Object.Destroy(source.gameObject, screams[which].length + 0.5f);
+    }
+
     public override bool Read(WorldMessage message, int from, NetDataReader r)
     {
         switch (message)
@@ -99,6 +133,9 @@ internal sealed class Scares : WorldPart
             case WorldMessage.CueEnd:
                 var ended = r.GetInt();
                 if (_playing.Remove(ended) && FindCue(ended) is { _playing: false, scare: not null } over) World.Apply(over.scare.Stop);
+                return true;
+            case WorldMessage.Scream:
+                Scream(r.GetInt(), r.GetByte(), r.GetVector());
                 return true;
             case WorldMessage.Splash:
                 var (which, at) = (r.GetInt(), r.GetVector());
@@ -202,7 +239,8 @@ internal sealed class Scares : WorldPart
         foreach (var cue in Object.FindObjectsByType<SeasonalMallCue>(FindObjectsInactive.Include)) _cues[SceneName.ByPath(cue.transform)] = cue;
         foreach (var lamp in Object.FindObjectsByType<LightGroupLight>(FindObjectsInactive.Include)) _lamps[SceneName.ByPosition(lamp.transform)] = lamp;
         foreach (var escalator in Object.FindObjectsByType<SeasonalEscalator>(FindObjectsInactive.Include)) _escalators[SceneName.ByPosition(escalator.transform)] = escalator;
-        Plugin.Logger.LogInfo($"[scare] {_cues.Count} scares, {_lamps.Count} lamps and {_escalators.Count} escalators known");
+        foreach (var cue in Object.FindObjectsByType<HorrorApparitionCue>(FindObjectsInactive.Include)) _apparitions[SceneName.ByPath(cue.transform)] = cue;
+        Plugin.Logger.LogInfo($"[scare] {_cues.Count + _apparitions.Count} scares, {_lamps.Count} lamps and {_escalators.Count} escalators known");
     }
 
     private SeasonalBallWakeAction FindWake(int key)

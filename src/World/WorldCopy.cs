@@ -21,13 +21,15 @@ internal static class WorldCopy
     private static MainMenuCanvas _menu;
     private static WorldParcel _next;
     private static int _runSlot = -1;
+    private static Il2CppSystem.Collections.Generic.Dictionary<string, int> _home; // from the host's normal save
     private static bool _entering;
+    private static bool _playing;
     private static bool _exit;
     private static bool? _wasSilent; // the achievement setting before
     private static bool _dirty = true;
 
-    // In an event run, not in the menu or on a loading screen
-    public static bool InWorld { get; private set; }
+    // Not in the menu or on a loading screen
+    public static bool InWorld => _playing && !RunSwitch.IsActive;
 
     public static bool InMenu { get; private set; }
 
@@ -51,12 +53,11 @@ internal static class WorldCopy
         _nextCheck = Time.unscaledTime + CheckInterval;
 
         if (_menu == null) _menu = UnityEngine.Object.FindAnyObjectByType<MainMenuCanvas>();
-        var switching = RunSwitch.IsActive; // until everything is loaded, and in the menu
         InMenu = _menu != null && _menu._isRegistered && _menu._view != null && !_menu._isStarting;
-        var playing = _menu == null && !switching && Helper is { HasActiveSlot: true } && PersistentPlayer.Instance != null;
-        InWorld = playing && SeasonalEvent.IsEventRun;
+        // The switch lasts until everything is loaded, and in the menu
+        _playing = _menu == null && !RunSwitch.IsActive && Helper is { HasActiveSlot: true } && PersistentPlayer.Instance != null;
 
-        if (playing)
+        if (_playing)
         {
             _entering = false;
             if (_exit)
@@ -73,6 +74,9 @@ internal static class WorldCopy
         else CleanUp();
     }
 
+    // The game is about to load another world or the menu
+    public static void OnSwitching() => _playing = false;
+
     // Packs the current world without saving it
     public static WorldParcel ReadNow(int era)
     {
@@ -87,8 +91,9 @@ internal static class WorldCopy
 
         var parcel = Describe(era, ES3.LoadRawBytes(cache));
         parcel.Now = true;
-        var profile = Path.Combine(Folder, SeasonalProfile.FileName(SeasonalEvent.OwnerSlot));
+        var profile = Path.Combine(Folder, SeasonalProfile.FileName(SeasonalProfile.Slot));
         if (File.Exists(profile)) parcel.Profile = File.ReadAllBytes(profile);
+        if (!SeasonalEvent.IsEventRun) return parcel;
         var home = SeasonalEventHome._statistics ?? GameManager.Instance.GetSlotStatistics(SeasonalEvent.OwnerSlot);
         if (home == null) return parcel;
         foreach (var pair in home) parcel.Home[pair.Key] = pair.Value;
@@ -122,6 +127,9 @@ internal static class WorldCopy
 
     public static void ReloadSave() => Helper.RestoreLastSave();
 
+    // Statistics of the host's normal save, null for the player's own slots
+    public static Il2CppSystem.Collections.Generic.Dictionary<string, int> HomeOf(int slot) => slot == OwnerSlot ? _home : null;
+
     // Returns false for the player's own runs
     public static bool Start(MainMenuCanvas menu, int slot)
     {
@@ -130,12 +138,12 @@ internal static class WorldCopy
         _next = null;
         try
         {
-            if (!StartRun(parcel)) throw new InvalidOperationException("the game refused to start it");
+            if (!StartRun(menu, parcel)) throw new InvalidOperationException("the game refused to start it");
         }
         catch (Exception e)
         {
             Plugin.Logger.LogError($"[world] can't open the copy: {e}");
-            CoopNet.Instance.Say("Can't open the host's world, see BepInEx\\LogOutput.log");
+            CoopNet.Instance.Say("Can't open the host's world, see BepInEx\\LogOutput.log", mustSee: true);
             _entering = false;
             menu.AbortStart();
         }
@@ -146,7 +154,7 @@ internal static class WorldCopy
     private static string Folder => Application.persistentDataPath;
 
     private static WorldParcel Describe(int era, byte[] save) =>
-        new() { Era = era, EventId = SeasonalEvent.Active.EventId, Mode = (int)GameMode.Current, Save = save };
+        new() { Era = era, EventId = SeasonalEvent.IsEventRun ? SeasonalEvent.Active.EventId : "", Mode = (int)GameMode.Current, Save = save };
 
     private static void Open()
     {
@@ -155,17 +163,23 @@ internal static class WorldCopy
         _menu.StartGame(OwnerSlot, false, (GameModeType)_next.Mode); // shows the loading screen, then calls Start
     }
 
-    private static bool StartRun(WorldParcel parcel)
+    private static bool StartRun(MainMenuCanvas menu, WorldParcel parcel)
     {
-        SeasonalEventDefinition definition = null;
-        foreach (var known in SeasonalEventAccess.FindAllDefinitions())
-            if (known.EventId == parcel.EventId) definition = known;
-        if (definition == null) throw new InvalidOperationException($"this game has no event \"{parcel.EventId}\"");
+        var definition = parcel.EventId.Length == 0 ? null : FindEvent(parcel.EventId);
+        _home = null;
+        _runSlot = OwnerSlot;
+        if (definition != null)
+        {
+            _home = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
+            foreach (var (key, value) in parcel.Home) _home.Add(key, value);
+            _runSlot = definition.SaveSlotFor(OwnerSlot);
+        }
 
-        _runSlot = definition.SaveSlotFor(OwnerSlot);
         _dirty = true;
         WriteSave(parcel);
-        File.WriteAllBytes(Path.Combine(Folder, SeasonalProfile.FileName(OwnerSlot)), parcel.Profile);
+        var profile = Path.Combine(Folder, SeasonalProfile.FileName(OwnerSlot));
+        if (parcel.Profile.Length > 0) File.WriteAllBytes(profile, parcel.Profile);
+        else File.Delete(profile); // from an earlier copy
         if (SeasonalProfile.Slot == OwnerSlot) SeasonalProfile.Slot = 0; // or it keeps the last copy's profile
         _wasSilent ??= SteamService.SuppressAchievements;
         SteamService.SuppressAchievements = true;
@@ -177,7 +191,9 @@ internal static class WorldCopy
         game.saveSlotAmount = OwnerSlot + 1;
         try
         {
-            if (!SeasonalEventAccess.StartRun(definition, OwnerSlot, false, (GameModeType)parcel.Mode)) return false;
+            // Calls Start again, which lets it pass this time
+            if (definition == null) menu.BeginRun(OwnerSlot, false, (GameModeType)parcel.Mode);
+            else if (!SeasonalEventAccess.StartRun(definition, OwnerSlot, false, (GameModeType)parcel.Mode)) return false;
         }
         finally
         {
@@ -188,12 +204,21 @@ internal static class WorldCopy
             PlayerPrefs.Save();
         }
 
-        var home = new Il2CppSystem.Collections.Generic.Dictionary<string, int>();
-        foreach (var (key, value) in parcel.Home) home.Add(key, value);
-        SeasonalEventHome._statistics = home;
-        SeasonalEventHome._slot = OwnerSlot;
-        Plugin.Logger.LogInfo($"[world] opening a copy of the host's world in slot {_runSlot}, era {parcel.Era}");
+        if (definition != null)
+        {
+            SeasonalEventHome._statistics = _home;
+            SeasonalEventHome._slot = OwnerSlot;
+        }
+
+        Plugin.Logger.LogInfo($"[world] opening a copy of the host's {(definition == null ? "normal game" : parcel.EventId)} in slot {_runSlot}, era {parcel.Era}");
         return true;
+    }
+
+    private static SeasonalEventDefinition FindEvent(string id)
+    {
+        foreach (var known in SeasonalEventAccess.FindAllDefinitions())
+            if (known.EventId == id) return known;
+        throw new InvalidOperationException($"this game has no event \"{id}\"");
     }
 
     // Also deletes files left by a crash. Only this mod uses these slots.

@@ -2,9 +2,14 @@
   <ItemGroup>
     <Compile Include="$(Source)World\WorldParcel.cs" />
     <Compile Include="$(Source)World\ParcelInbox.cs" />
+    <Compile Include="$(Source)World\BoardChange.cs" />
+    <Compile Include="$(Source)World\BallMotion.cs" />
+    <Compile Include="$(Source)Players\Contact.cs" />
+    <Compile Include="$(Source)Players\Glare.cs" />
+    <Compile Include="$(Source)Net\SmallTurn.cs" />
     <Compile
       Include="$(Source)World\Numbers\*.cs"
-      Exclude="$(Source)World\Numbers\GameNumbers.cs"
+      Exclude="$(Source)World\Numbers\GameNumbers.cs;$(Source)World\Numbers\ProfileNumbers.cs"
     />
   </ItemGroup>
 </Project>

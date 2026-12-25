@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Il2CppInterop.Runtime;
+using System.Linq;
 using LiteNetLib.Utils;
-using TwoPixels.BackroomCleaner;
 using TwoPixels.Ball;
 using TwoPixels.DayTime;
 using TwoPixels.Enemy;
@@ -25,7 +24,6 @@ internal sealed partial class WorldSync : IDisposable
     private readonly List<(int Id, Vector3 At)> _others = new();
     private readonly List<WorldPart> _parts;
     private readonly Dictionary<WorldPart, int> _failures = new();
-    private Il2CppSystem.Action<Il2CppSystem.Action> _noJumpscare;
     private DayTimeService _clock;
     private EnemyService _enemies;
     private float _nextSend, _nextCheck, _openSince, _awaySince;
@@ -40,6 +38,14 @@ internal sealed partial class WorldSync : IDisposable
     public readonly Scares Scares;
     public readonly Payouts Payouts;
     public readonly Boosts Boosts;
+    public readonly NightGift NightGift;
+    public readonly Gingerbreads Gingerbreads;
+    public readonly News News;
+    public readonly Deaths Deaths;
+    public readonly HelpPage HelpPage;
+    public readonly Pits Pits;
+    public readonly Flights Flights;
+    public readonly Cat Cat;
 
     // Null when not connected. The hooks use this.
     public static WorldSync Current { get; private set; }
@@ -68,6 +74,7 @@ internal sealed partial class WorldSync : IDisposable
     public string Status { get; private set; } = "";
 
     public BallService BallService { get; private set; }
+    public EnemyService Enemies => _enemies;
 
     public IReadOnlyList<(int Id, Vector3 At)> Others => _others;
 
@@ -89,7 +96,10 @@ internal sealed partial class WorldSync : IDisposable
         {
             (Balls = new RoomBalls(this)), (Gifts = new Gifts(this)), (Vents = new Vents(this)),
             (Machines = new Machines(this)), (Loose = new LooseBalls(this)), (Cookies = new Cookies(this)), (Scares = new Scares(this)),
-            (Payouts = new Payouts(this)), (Boosts = new Boosts(this)), new Doors(this), new Chairs(this),
+            (Payouts = new Payouts(this)), (Boosts = new Boosts(this)), (NightGift = new NightGift(this)),
+            (Gingerbreads = new Gingerbreads(this)), (News = new News(this)), (Deaths = new Deaths(this)),
+            (HelpPage = new HelpPage(this)), (Pits = new Pits(this)), (Flights = new Flights(this)),
+            new Boards(this), new Doors(this), new Chairs(this), new RollingBalls(this), (Cat = new Cat(this)), new RoomFigures(this),
         };
         session.World += OnMessage;
         session.Transport.Joined += OnJoined;
@@ -105,6 +115,7 @@ internal sealed partial class WorldSync : IDisposable
         GameNumbers.StatisticChanged -= OnStatistic;
         if (Current == this) Current = null;
         if (_open) EachPart(x => x.Close());
+        EndReset();
         if (!IsHost) WorldCopy.Exit();
     }
 
@@ -123,6 +134,7 @@ internal sealed partial class WorldSync : IDisposable
         {
             var now = Time.unscaledTime;
             EachPart(x => x.Tick(now));
+            WatchNight(now);
         }
 
         if (IsHost) TickHost();
@@ -141,22 +153,23 @@ internal sealed partial class WorldSync : IDisposable
 
     public string NameOf(int player) => _session.NameOf(player);
 
+    // Where another player's balls fly to and from, or null
+    public Transform HandOf(int player) => _session.HandOf(player);
+
     // Called by hooks
 
-    public void OnNightOver()
+    // Before another save loads, can't wait for the next Tick
+    public void OnSwitching()
     {
-        if (!_open || _applying) return;
-        Begin(WorldMessage.NightOver);
-        SendToOthers();
+        if (_open) Close();
     }
 
-    public void OnDied(string killer)
+    // Closes the room. The event door keeps it open.
+    public void OnReturningToMenu()
     {
-        if (!_open || _applying) return;
-        Begin(WorldMessage.Died);
-        _writer.Put(Plugin.Settings.PlayerName);
-        _writer.Put(killer ?? "");
-        SendToOthers();
+        if (!IsHost || !_hasPlayed) return;
+        _endsRoom = true;
+        CoopNet.Instance.LeaveSoon(null);
     }
 
     // Before the last save loads. Numbers that change by that aren't sent.
@@ -170,6 +183,7 @@ internal sealed partial class WorldSync : IDisposable
     public void OnRestored()
     {
         _restoring = false;
+        ProfileNumbers.IsStale = true;
         if (!_open || _reloading) return;
         Balls.DropUnsent();
         _guesses.Clear();
@@ -199,6 +213,8 @@ internal sealed partial class WorldSync : IDisposable
         _nextCheck = _openSince + CheckInterval;
         _guesses.Clear();
         _failures.Clear();
+        ProfileNumbers.IsStale = true;
+        ForgetNight();
         FindTvs();
         EachPart(x => x.Open());
         if (IsHost) OpenHost();
@@ -210,7 +226,8 @@ internal sealed partial class WorldSync : IDisposable
         EachPart(x => x.Close());
         _open = false;
         if (IsHost) CloseHost();
-        else if (!_sentHome) CoopNet.Instance.LeaveSoon("You left the host's world");
+        else if (!_sentHome) CoopNet.Instance.LeaveSoon(null);
+        EndReset();
     }
 
     private void OnJoined(int id)
@@ -232,17 +249,18 @@ internal sealed partial class WorldSync : IDisposable
         if (!r.TryGetByte(out var type)) return;
         var message = (WorldMessage)type;
         if (IsHost) OnGuestMessage(from, message, r);
-        else OnHostMessage(message, r);
+        else OnHostMessage(from, message, r);
     }
 
     private void OnSharedMessage(int from, WorldMessage message, NetDataReader r)
     {
         // Not everyone is back at the last save at the same moment
         if (message is WorldMessage.Balls or WorldMessage.BallBack or WorldMessage.Loose or WorldMessage.LooseGone
-            or WorldMessage.GoldRise or WorldMessage.GoldMove or WorldMessage.GoldTurned)
+            or WorldMessage.GoldRise or WorldMessage.GoldMove or WorldMessage.GoldTurned or WorldMessage.Board
+            or WorldMessage.PitBalls or WorldMessage.PitCheck or WorldMessage.PitAsk or WorldMessage.PitContents or WorldMessage.BallsRested)
         {
             var era = r.PeekInt();
-            if (era > Era) KeepForLater(r);
+            if (era > Era) KeepForLater(from, r);
             if (era != Era) return;
             r.GetInt();
         }
@@ -250,10 +268,7 @@ internal sealed partial class WorldSync : IDisposable
         switch (message)
         {
             case WorldMessage.NightOver:
-                EndNight();
-                break;
-            case WorldMessage.Died:
-                Die(r.GetString(), r.GetString());
+                OnNightOver(r.GetInt());
                 break;
             default:
                 foreach (var part in _parts)
@@ -265,20 +280,6 @@ internal sealed partial class WorldSync : IDisposable
 
                 break;
         }
-    }
-
-    private void EndNight()
-    {
-        var night = SeasonalEventNight.Instance;
-        if (night != null && night.IsNight && !night.IsEnding) Apply(night.EndNight);
-    }
-
-    private void Die(string name, string killer)
-    {
-        CoopNet.Instance.Say($"{name} was caught, the day starts over");
-        _noJumpscare ??= DelegateSupport.ConvertDelegate<Il2CppSystem.Action<Il2CppSystem.Action>>(new Action<Il2CppSystem.Action>(next => next.Invoke()));
-        Apply(() => _enemies.TriggerDeathFlow(_noJumpscare, killer));
-        if (IsHost && !_enemies.IsDeathFlowActive) OnReset(); // the host can't die right now, so resend the world
     }
 
     // Repeats another player's action without sending it again
@@ -296,7 +297,7 @@ internal sealed partial class WorldSync : IDisposable
     }
 
     // For hooks that can't use Apply. Returns the old value, which has to be put back.
-    // On a guest, money that changed in between is reset, the host earns it too.
+    // On a guest, money and candy that changed in between are reset, the host earns them too.
     public bool SetApplying(bool on)
     {
         var before = _applying;
@@ -304,8 +305,13 @@ internal sealed partial class WorldSync : IDisposable
         if (isGuest && on) NoteMoney(); // changes until now are this player's
         _applying = on;
         if (isGuest && !on)
-            foreach (var (key, value) in GameNumbers.ReadMoney())
+        {
+            var changed = GameNumbers.ReadMoney().Select(x => (x.Key, x.Value)).ToList();
+            if (ProfileNumbers.IsStale) changed.AddRange(ProfileNumbers.Read().Select(x => (x.Key, x.Value)));
+            foreach (var (key, value) in changed)
                 if (_guest.Value(key) is var right && right != value) GameNumbers.Write(key, right);
+        }
+
         return before;
     }
 

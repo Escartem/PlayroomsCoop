@@ -6,6 +6,7 @@
     <Compile Include="$(Source)Net\Session.cs" />
     <Compile Include="$(Source)Net\PlayerState.cs" />
     <Compile Include="$(Source)Net\PlaybackClock.cs" />
+    <Compile Include="$(Source)Players\Contact.cs" />
     <Compile Include="$(Source)LogLimit.cs" />
   </ItemGroup>
   <ItemGroup>

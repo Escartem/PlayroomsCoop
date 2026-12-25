@@ -69,6 +69,7 @@ internal struct PlayerState
             return false;
         }
 
+        if (r.AvailableBytes < 0) return false; // read past the end
         return float.IsFinite(s.Time) && float.IsFinite(s.Feet.x) && float.IsFinite(s.Feet.y) && float.IsFinite(s.Feet.z)
                && float.IsFinite(s.Yaw) && float.IsFinite(s.Pitch);
     }

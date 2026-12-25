@@ -17,6 +17,8 @@ namespace UnityEngine
 
     public class Transform { }
 
+    public class Light { }
+
     public static class Time
     {
         private static readonly Stopwatch Watch = Stopwatch.StartNew();
@@ -47,6 +49,9 @@ namespace PlayroomsCoop
         public RemoteAvatar(int id) => Alive.Add(this);
 
         public Vector3 Position => State.Feet;
+        public Ahead Solid => null;
+        public Transform Hand => null;
+        public Light Light => null;
 
         public void SetState(PlayerState state) => (State, LastUpdate) = (state, Time.unscaledTime);
 

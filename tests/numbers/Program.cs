@@ -14,6 +14,10 @@ internal static class Program
     {
         RandomGames.Run();
         RulesTest.Run();
+        BoardTest.Run();
+        ContactTest.Run();
+        BallMotionTest.Run();
+        LightTest.Run();
         if (args.Length == 2) SaveTest.Run(args[0], args[1]);
         else Console.WriteLine("SKIPPED packing a save file, none was given");
         Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");

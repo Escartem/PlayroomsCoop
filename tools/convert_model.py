@@ -1,6 +1,6 @@
-# Converts a character to model.bin, see "Player models" in the README
+# Converts a character to model.bin and textures.bin, see "Player models" in the README
 # Also takes a .fbx: <model.fbx> <textures dir> <output dir>
-import bpy, os, re, shutil, struct, sys
+import bpy, io, os, re, struct, sys, zlib
 import numpy as np
 
 HEAD_TOP_BONE, BODY_HEIGHT = 'Head_height', 1.62
@@ -91,19 +91,20 @@ for n in children[None]: order(n)
 index = {n: i for i, n in enumerate(keep)}
 
 def text(s): e = s.encode(); return struct.pack('<B', len(e)) + e
-def save(image, path):
-    """Without alpha, these textures use it for other things."""
+def pixels_of(image):
+    """Bottom row first, like Unity. Alpha is always full, these textures use it for other things."""
     pixels = np.empty(len(image.pixels), 'f4')
     image.pixels.foreach_get(pixels)
     pixels[3::4] = 1
-    opaque = bpy.data.images.new('opaque', *image.size, alpha=False)
-    opaque.pixels.foreach_set(pixels)
-    opaque.filepath_raw, opaque.file_format = path, 'PNG'
-    opaque.save()
+    return np.round(pixels * 255).astype('u1').tobytes()
+
+def save(name, kind, data):
+    """See PackedFile.cs."""
+    with open(os.path.join(out, name), 'wb') as f: f.write(kind + zlib.compress(data, 9))
 
 os.makedirs(out, exist_ok=True)
-with open(os.path.join(out, 'model.bin'), 'wb') as f:
-    f.write(b'PCM1' + struct.pack('<i', len(keep)))
+with io.BytesIO() as f:
+    f.write(struct.pack('<i', len(keep)))
     for n in keep:
         f.write(text(rename(n)) + struct.pack('<i3f', index[parent[n]] if parent[n] else -1, *((head[n] - floor) * scale)))
     f.write(struct.pack('<i', len(verts)))
@@ -113,6 +114,11 @@ with open(os.path.join(out, 'model.bin'), 'wb') as f:
     f.write(struct.pack('<i', len(submeshes)))
     for texture, idx in submeshes.items():
         f.write(text(texture) + struct.pack(f'<i{len(idx)}i', len(idx), *idx))
-        if tex_dir: shutil.copy(os.path.join(tex_dir, texture), os.path.join(out, texture))
-        else: save(images[texture], os.path.join(out, texture))
+    save('model.bin', b'PCM2', f.getvalue())
+with io.BytesIO() as f:
+    f.write(struct.pack('<I', len(submeshes)))
+    for texture in submeshes:
+        image = bpy.data.images.load(os.path.join(tex_dir, texture)) if tex_dir else images[texture]
+        f.write(struct.pack('<2I', *image.size) + pixels_of(image))
+    save('textures.bin', b'PCT2', f.getvalue())
 print(f'{len(keep)} bones, {len(verts)} vertices, {sum(map(len, submeshes.values())) // 3} triangles, textures {list(submeshes)}')

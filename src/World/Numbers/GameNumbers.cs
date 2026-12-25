@@ -6,10 +6,11 @@ using TwoPixels.Services.Statistic;
 
 namespace PlayroomsCoop;
 
-// The game's statistics, money and upgrades
+// The game's statistics, money, upgrades and decorations
 internal static class GameNumbers
 {
-    private const string PrivatePrefix = "win95_"; // tips seen, wallpaper, the helper's outfit
+    // Not shared: tips seen, wallpaper, the helper's outfit and areas entered
+    private static readonly string[] PrivatePrefixes = { "win95_", "room_title_" };
 
     private static StatisticService _statistics;
     private static SkillService _skills;
@@ -42,6 +43,7 @@ internal static class GameNumbers
         Read(NumberKind.Statistic, _statistics.Statistics, all);
         Read(NumberKind.Currency, _skills.SaveData.Currencies, all);
         Read(NumberKind.Skill, _skills.SaveData.SkillLevels, all);
+        foreach (var (key, value) in ProfileNumbers.Read()) all[key] = value;
         return all;
     }
 
@@ -49,7 +51,8 @@ internal static class GameNumbers
     {
         NumberKind.Statistic => Get(_statistics.Statistics, key.Name),
         NumberKind.Currency => Get(_skills.SaveData.Currencies, key.Name),
-        _ => SkillLevel(key.Name),
+        NumberKind.Skill => SkillLevel(key.Name),
+        _ => ProfileNumbers.Read().GetValueOrDefault(key),
     };
 
     public static Dictionary<NumberKey, int> ReadMoney()
@@ -87,6 +90,9 @@ internal static class GameNumbers
             case NumberKind.Skill when SkillLevel(key.Name) != value:
                 WriteSkill(key.Name, value);
                 break;
+            case NumberKind.Owned or NumberKind.Pick or NumberKind.Candy:
+                ProfileNumbers.Write(key, value);
+                break;
         }
     }
 
@@ -107,15 +113,22 @@ internal static class GameNumbers
         _skills.NotifyIfSkillListChanged(skill);
     }
 
+    private static bool IsPrivate(string name)
+    {
+        foreach (var prefix in PrivatePrefixes)
+            if (name.StartsWith(prefix, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
     private static void OnStatistic(string name, int value)
     {
-        if (!name.StartsWith(PrivatePrefix, StringComparison.Ordinal)) StatisticChanged?.Invoke(name, value, name == Counting);
+        if (!IsPrivate(name)) StatisticChanged?.Invoke(name, value, name == Counting);
     }
 
     private static void Read(NumberKind kind, Il2CppSystem.Collections.Generic.Dictionary<string, int> from, Dictionary<NumberKey, int> to)
     {
         foreach (var pair in from)
-            if (kind != NumberKind.Statistic || !pair.Key.StartsWith(PrivatePrefix, StringComparison.Ordinal))
+            if (kind != NumberKind.Statistic || !IsPrivate(pair.Key))
                 to[new NumberKey(kind, pair.Key)] = pair.Value;
     }
 

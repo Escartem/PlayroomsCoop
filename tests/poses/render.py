@@ -6,6 +6,7 @@ import math
 import os
 import struct
 import sys
+import zlib
 
 import bpy
 import numpy as np
@@ -22,9 +23,9 @@ def main():
     model, folder = os.path.abspath(model), os.path.abspath(folder)  # Blender reads relative paths differently
     uvs, parts = read_model(os.path.join(model, 'model.bin'))
     scene, camera = set_up()
-    materials = [textured(model, texture) for texture, _ in parts]
-    triangles = np.concatenate([x for _, x in parts])
-    part_of = np.concatenate([[i] * len(x) for i, (_, x) in enumerate(parts)])
+    materials = read_materials(os.path.join(model, 'textures.bin'))
+    triangles = np.concatenate(parts)
+    part_of = np.concatenate([[i] * len(x) for i, x in enumerate(parts)])
     held_color = bpy.data.materials.new('held')
     held_color.diffuse_color = (0.8, 0.45, 0.1, 1)
 
@@ -57,12 +58,16 @@ def main():
             bpy.data.objects.remove(x)
 
 
-def read_model(path):
-    """The uv of each vertex, and the texture and triangles of each part. See ModelData.cs."""
+def unpack(path):
+    """See PackedFile.cs."""
     with open(path, 'rb') as f:
-        data = f.read()
-    offset = 8
-    for _ in range(struct.unpack_from('<i', data, 4)[0]):
+        return zlib.decompress(f.read()[4:])
+
+
+def read_model(path):
+    """The uv of each vertex, and the triangles of each part. See ModelData.cs."""
+    data, offset = unpack(path), 4
+    for _ in range(struct.unpack_from('<i', data)[0]):
         offset += 17 + data[offset]  # a bone: its name, parent and position
     count = struct.unpack_from('<i', data, offset)[0]
     vertices = np.frombuffer(data, VERTEX, count, offset + 4)
@@ -70,11 +75,9 @@ def read_model(path):
     parts, count = [], struct.unpack_from('<i', data, offset)[0]
     offset += 4
     for _ in range(count):
-        length = data[offset]
-        texture = data[offset + 1 : offset + 1 + length].decode()
-        offset += 1 + length
+        offset += 1 + data[offset]  # its name
         size = struct.unpack_from('<i', data, offset)[0]
-        parts.append((texture, np.frombuffer(data, '<i4', size, offset + 4).reshape(-1, 3)[:, ::-1]))
+        parts.append(np.frombuffer(data, '<i4', size, offset + 4).reshape(-1, 3)[:, ::-1])
         offset += 4 + size * 4
     return vertices['uv'], parts
 
@@ -96,13 +99,23 @@ def set_up():
     return scene, camera
 
 
-def textured(folder, texture):
-    material = bpy.data.materials.new(texture)
-    material.use_nodes = True
-    node = material.node_tree.nodes.new('ShaderNodeTexImage')
-    node.image = bpy.data.images.load(os.path.join(folder, texture))
-    material.node_tree.nodes.active = node
-    return material
+def read_materials(path):
+    """One for each part. See TexturePack.cs."""
+    data, materials, offset = unpack(path), [], 4
+    for i in range(struct.unpack_from('<I', data)[0]):
+        width, height = struct.unpack_from('<2I', data, offset)
+        pixels = np.frombuffer(data, 'u1', width * height * 4, offset + 8)
+        offset += 8 + len(pixels)
+        image = bpy.data.images.new(f'texture {i}', width, height)
+        image.pixels.foreach_set((pixels / 255).astype('f4'))
+        image.pack()
+        material = bpy.data.materials.new(f'part {i}')
+        material.use_nodes = True
+        node = material.node_tree.nodes.new('ShaderNodeTexImage')
+        node.image = image
+        material.node_tree.nodes.active = node
+        materials.append(material)
+    return materials
 
 
 def held_shape(held):

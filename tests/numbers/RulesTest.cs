@@ -16,6 +16,7 @@ internal static class RulesTest
         SpendingTheSameMoney();
         ChangesWhileLoading();
         DeathWhileLoading();
+        BuyingDecorations();
     }
 
     private static void UnansweredChanges()
@@ -78,6 +79,22 @@ internal static class RulesTest
         Check("a guest notices that the host died while it was loading", write.Count == 0 && guest.HostEra > guest.Era);
         write = guest.Restored(new Dictionary<NumberKey, int> { [Cash] = 8 });
         Check("and has the host's numbers after going back", guest.Era == 1 && guest.Value(Cash) == 9 && write.Count == 1);
+    }
+
+    private static void BuyingDecorations()
+    {
+        var (candy, tree, wall) = (new NumberKey(NumberKind.Candy, "candy"), new NumberKey(NumberKind.Owned, "tree"), new NumberKey(NumberKind.Pick, "wall"));
+        var start = new Dictionary<NumberKey, int> { [candy] = 50, [tree] = 0, [wall] = 0 };
+        var host = new HostNumbers();
+        host.Reset(start);
+        var guest = Load(new(start));
+        host.Changed(candy, 80); // earned meanwhile
+        foreach (var change in new[] { guest.Changed(candy, 20, true), guest.Changed(tree, 1, false), guest.Changed(wall, 77, false) })
+            host.FromPlayer(1, change.Value);
+        Check("a guest's decoration is paid with the host's candy, and hangs in the host's game",
+            host.All[candy] == 50 && host.All[tree] == 1 && host.All[wall] == 77);
+        host.FromPlayer(1, new NumberChange(9, 0, candy, true, -80));
+        Check("candy doesn't go below 0", host.All[candy] == 0);
     }
 
     private static GuestNumbers Load(Dictionary<NumberKey, int> numbers)

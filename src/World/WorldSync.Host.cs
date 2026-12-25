@@ -18,6 +18,8 @@ internal sealed partial class WorldSync
     private float _nextClock, _nextMoney, _nextAll;
     private int _toldPhase = -1;
     private bool _sentAll;
+    private bool _hasPlayed; // the world was open before
+    private bool _endsRoom; // on the way to the main menu
 
     // Guests need the new save for the next death
     public void OnSaved()
@@ -26,10 +28,26 @@ internal sealed partial class WorldSync
         Guarded("send the save", () => SendParcel(WorldCopy.ReadLastSave(_host.Era), _guests.Keys));
     }
 
-    // Reset for the next stage, which is too big to send one by one
-    public void OnReset()
+    // Guests see the reset too. Their new world arrives behind the banner.
+    public void OnResetStarted()
     {
         if (!_open || !IsHost) return;
+        Begin(WorldMessage.Reset);
+        SendToOthers();
+    }
+
+    // The host reset the mall for the next stage.
+    // At night, the game wouldn't start a new day for that.
+    public void OnReset()
+    {
+        if (!_open || !IsHost || _guests.Count == 0) return;
+        SendWorldAgain();
+        if (IsNight) _clock.WakeUp();
+    }
+
+    // For changes that are too big to send one by one
+    public void SendWorldAgain()
+    {
         foreach (var guest in _guests.Keys) _waiting.Add(guest);
         _guests.Clear();
         _openSince = Time.unscaledTime;
@@ -38,11 +56,13 @@ internal sealed partial class WorldSync
     private void OpenHost()
     {
         _toldPhase = -1;
+        _hasPlayed = true;
         _host.Reset(GameNumbers.ReadAll());
     }
 
     private void CloseHost()
     {
+        if (_endsRoom) return; // the session's goodbye is enough
         Begin(WorldMessage.Closed);
         SendToOthers();
         foreach (var guest in _guests.Keys) _waiting.Add(guest);
@@ -53,7 +73,8 @@ internal sealed partial class WorldSync
     {
         if (!_open)
         {
-            Status = "Continue your Christmas run and the others can join you in it";
+            Status = "Continue your game and the others can join you in it";
+            if (_hasPlayed && WorldCopy.InMenu) CoopNet.Instance.LeaveSoon(null); // Coop.exe says so beforehand
             return;
         }
 
@@ -87,6 +108,7 @@ internal sealed partial class WorldSync
         Begin(WorldMessage.Clock);
         _writer.Put((byte)_clock._phase);
         _writer.Put(_clock._timer);
+        _writer.Put(_clock.CurrentDay);
         SendToOthers();
     }
 
@@ -94,6 +116,7 @@ internal sealed partial class WorldSync
     {
         // Send what's waiting first, the world packed below already has it
         Balls.Flush();
+        Pits.Flush();
         SendNumbers();
         var arriving = _waiting.ToArray();
         _waiting.Clear();
@@ -181,7 +204,8 @@ internal sealed partial class WorldSync
                 NoteMoney();
                 if (_host.FromPlayer(from, change) is { } write) WriteNumbers(new() { write });
                 break;
-            case WorldMessage.RobotPressed or WorldMessage.Took or WorldMessage.PutDown or WorldMessage.Deposit or WorldMessage.Chairs:
+            case WorldMessage.RobotPressed or WorldMessage.Took or WorldMessage.PutDown or WorldMessage.Deposit or WorldMessage.Chairs
+                or WorldMessage.Ready or WorldMessage.PitAsk or WorldMessage.Flights or WorldMessage.BallsRolling or WorldMessage.CatPet or WorldMessage.CatPull:
                 OnSharedMessage(from, message, r); // these parts pass it on themselves
                 break;
             default:
@@ -195,7 +219,7 @@ internal sealed partial class WorldSync
     private void PassOn(int from, NetDataReader r)
     {
         if (_guests.Count < 2) return;
-        CopyMessage(r);
+        CopyMessage(from, r);
         SendToOthers(except: from);
     }
 
@@ -203,13 +227,13 @@ internal sealed partial class WorldSync
     public void PassOnLatest(int from, NetDataReader r, int about)
     {
         if (_guests.Count < 2) return;
-        CopyMessage(r);
+        CopyMessage(from, r);
         _session.Transport.SendLatest(_writer, about, except: from);
     }
 
-    private void CopyMessage(NetDataReader r)
+    private void CopyMessage(int from, NetDataReader r)
     {
-        Session.StartWorldPacket(_writer);
+        Session.StartWorldPacket(_writer, from);
         _writer.Put(r.RawData, r.Position - 1, r.AvailableBytes + 1); // the type was already read
     }
 }

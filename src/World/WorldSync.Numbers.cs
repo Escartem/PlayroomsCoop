@@ -52,11 +52,13 @@ internal sealed partial class WorldSync
         _session.Transport.SendSure(_writer);
     }
 
-    // Money doesn't always raise an event, so it's compared. Has to run before writing numbers
+    // Money and decorations don't say what changed, so they're compared. Has to run before writing numbers
     // from others, or it undoes what was just spent.
     private void NoteMoney()
     {
         foreach (var (key, value) in GameNumbers.ReadMoney()) Changed(key, value, true);
+        if (!ProfileNumbers.IsStale) return;
+        foreach (var (key, value) in new Dictionary<NumberKey, int>(ProfileNumbers.Read())) Changed(key, value, key.Kind == NumberKind.Candy);
     }
 
     // Corrects a guest's numbers

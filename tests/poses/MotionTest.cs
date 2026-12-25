@@ -11,10 +11,29 @@ internal static class MotionTest
 {
     public static void Run()
     {
+        Rest();
         Jump();
         Nonsense();
         Cost();
         foreach (var speed in new[] { 1f, 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 4.5f, 5f, 6f }) Stride(speed);
+    }
+
+    private static void Rest()
+    {
+        var rig = NewRig();
+        var widest = 0f;
+        for (var frame = 0; frame < 300; frame++)
+        {
+            rig.Update(Frame, new RigInput());
+            if (frame < 60) continue;
+            foreach (var side in new[] { "_L", "_R" })
+            {
+                var arm = rig.Point("Elbow" + side) - rig.Point("Arm" + side);
+                widest = MathF.Max(widest, MathF.Atan2(MathF.Abs(arm.X), -arm.Y) * 180f / MathF.PI);
+            }
+        }
+
+        Check($"standing still, the arms hang down (at most {widest:F0} degrees away from the body)", widest < 15f);
     }
 
     private static void Jump()

@@ -66,3 +66,14 @@ internal static class OnePerHideout
         return __result = false;
     }
 }
+
+[HarmonyPatch(typeof(HorrorApparitionCue), nameof(HorrorApparitionCue.Scream))]
+internal static class ShareScream
+{
+    private static void Prefix(HorrorApparitionCue __instance, out bool __state) => __state = !__instance._screaming;
+
+    private static void Postfix(HorrorApparitionCue __instance, bool __state)
+    {
+        if (__state) WorldSync.Shared?.Scares.OnScream(__instance);
+    }
+}
